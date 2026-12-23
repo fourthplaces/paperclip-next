@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust Workspace (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Rust test suite
+        run: cargo test --release --workspace
+
+  pc-dom:
+    name: pc-dom Runtime & ESM Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify pre-stripped pc-dom.mjs loads cleanly
+        run: |
+          node --input-type=module -e '
+            import * as m from "./crates/paperclip-html/runtime/pc-dom.mjs";
+            for (const fn of ["tpl", "createSlot", "reconcileKeyed", "createPcmDomRuntime", "pcmCreateScrollport"]) {
+              if (typeof m[fn] !== "function") throw new Error("missing export: " + fn);
+            }
+            console.log("Verified", Object.keys(m).length, "exports in pc-dom.mjs");
+          '
+      - name: Run pc-dom unit tests
+        run: npx --yes tsx --test packages/pc-dom/test/*.test.ts
