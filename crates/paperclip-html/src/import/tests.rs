@@ -323,3 +323,102 @@ public component PrimaryButton {
         assert!(res.pc_source.contains("signal reset"), "{}", res.pc_source);
         assert!(parse_document(&res.pc_source, "counter.pc").is_ok(), "{}", res.pc_source);
     }
+
+    #[test]
+    fn fixes_short_token_kinds_kit_slots_typed_input_signals_forced_snap_and_stacked_variants() {
+        let kit_tokens = r#"target html
+public token bgSurface #ffffff
+public token inkPrimary #1f1e1b
+public token accent #2563eb
+public token rCard 12px
+public token rBtn 8px
+public token spSm 8px
+public token spMd 16px
+"#;
+        let kit_comps = r#"target html
+public component SurfaceCard {
+  prop heading: string = ""
+  render section card {
+    slot children
+  }
+}
+"#;
+        let ctx = KitImportContext::from_documents(
+            &[
+                ("tokens.pc".into(), kit_tokens.into()),
+                ("kit.pc".into(), kit_comps.into()),
+            ],
+            "@kit",
+        );
+        let opts = ctx
+            .import_options("ContactsApp")
+            .with_force_token_snap(true);
+
+        let html = r#"
+        <SurfaceCard heading="{title}">
+          <div class="flex flex-col gap-3 p-4 rounded-xl bg-amber-500 dark:hover:bg-emerald-500">
+            <input type="text" value="{query}" onInput="setQuery" />
+            <input type="checkbox" onChange="toggleOnlyActive" />
+          </div>
+          <slot name="rows" />
+        </SurfaceCard>
+        "#;
+
+        let res = import_html_to_pc(html, &opts);
+        assert!(!res.has_errors, "diagnostics: {:?}", res.diagnostics);
+
+        // 1. Short radius tokens (`rCard`, `rBtn`) MUST NOT snap into `gap`, and MUST snap `rounded-xl`!
+        assert!(
+            !res.pc_source.contains("gap: t.rCard"),
+            "gap must never snap to radius token t.rCard:\n{}",
+            res.pc_source
+        );
+        assert!(
+            res.pc_source.contains("borderRadius: t.rCard"),
+            "rounded-xl (12px) should snap to t.rCard:\n{}",
+            res.pc_source
+        );
+        assert!(
+            res.pc_source.contains("padding: t.spMd"),
+            "p-4 (16px) should snap to t.spMd:\n{}",
+            res.pc_source
+        );
+
+        // 2. `<slot name="rows" />` inside `<SurfaceCard>` MUST emit Paperclip `slot rows`!
+        assert!(res.slots.contains(&"rows".to_string()), "{:?}", res.slots);
+        assert!(res.pc_source.contains("slot rows"), "{}", res.pc_source);
+
+        // 3. Form control signals MUST carry inferred typed payloads (`value: string`, `checked: boolean`)
+        //    and `<input value="{query}">` binds `value: query`!
+        assert!(
+            res.pc_source.contains("signal setQuery(value: string)"),
+            "{}",
+            res.pc_source
+        );
+        assert!(
+            res.pc_source.contains("signal toggleOnlyActive(checked: boolean)"),
+            "{}",
+            res.pc_source
+        );
+        assert!(res.pc_source.contains("value: query"), "{}", res.pc_source);
+
+        // 4. `force_token_snap: true` snaps far colors (`bg-amber-500`, `bg-emerald-500`) to kit tokens!
+        assert!(
+            !res.pc_source.contains("#f59e0b") && !res.pc_source.contains("#10b981"),
+            "force_token_snap must not emit raw hex:\n{}",
+            res.pc_source
+        );
+
+        // 5. Stacked `dark:hover:` emits `style variant dark + hover`!
+        assert!(
+            res.pc_source.contains("style variant dark + hover"),
+            "{}",
+            res.pc_source
+        );
+
+        assert!(
+            parse_document(&res.pc_source, "contacts.pc").is_ok(),
+            "generated .pc must parse cleanly:\n{}",
+            res.pc_source
+        );
+    }

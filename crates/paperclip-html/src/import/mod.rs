@@ -397,6 +397,9 @@ pub struct ImportOptions {
     pub frame: Option<(i32, i32, u32, u32)>,
     /// When true, raw literals that cannot be snapped emit strict warnings/errors.
     pub strict_tokens: bool,
+    /// When true (e.g. `UiPolicy::TokenLocked`), always snap colors to the nearest role-matched
+    /// kit token even when perceptual distance `ΔE > 22.0`, instead of emitting raw `#hex`.
+    pub force_token_snap: bool,
     /// Ensure interactive buttons satisfy 44px touch-target & focus ring defaults when missing.
     pub auto_a11y: bool,
     /// Automatically extract local DRY `style <name>Base` mixins when 2+ nodes share >= 4 decls.
@@ -416,6 +419,7 @@ impl Default for ImportOptions {
             contract: None,
             frame: None,
             strict_tokens: false,
+            force_token_snap: false,
             auto_a11y: true,
             auto_dedupe: true,
         }
@@ -439,6 +443,11 @@ impl ImportOptions {
 
     pub fn with_strict_tokens(mut self, strict: bool) -> Self {
         self.strict_tokens = strict;
+        self
+    }
+
+    pub fn with_force_token_snap(mut self, force: bool) -> Self {
+        self.force_token_snap = force;
         self
     }
 
@@ -905,7 +914,7 @@ pub fn import_html_to_pc(source: &str, options: &ImportOptions) -> ImportResult 
         variant_arm_lookup: &variant_arm_lookup,
         props: &mut props,
         slots: BTreeSet::new(),
-        signals: BTreeSet::new(),
+        signals: BTreeMap::new(),
         used_tokens: false,
         used_component_imports: BTreeMap::new(),
         used_triggers: BTreeSet::new(),
@@ -930,7 +939,8 @@ pub fn import_html_to_pc(source: &str, options: &ImportOptions) -> ImportResult 
     let used_component_imports = ctx.used_component_imports;
     let used_triggers = ctx.used_triggers;
     let slots: Vec<String> = ctx.slots.into_iter().collect();
-    let signals: Vec<String> = ctx.signals.into_iter().collect();
+    let signals_map = ctx.signals;
+    let signals: Vec<String> = signals_map.keys().cloned().collect();
     let snapped_tokens = ctx.snapped_tokens;
     let proposed_tokens = ctx.proposed_tokens;
     let unmapped_classes: Vec<String> = ctx.unmapped_classes.into_iter().collect();
@@ -1061,8 +1071,16 @@ pub fn import_html_to_pc(source: &str, options: &ImportOptions) -> ImportResult 
         }
     }
 
-    for sig in &signals {
-        out.push_str(&format!("  signal {sig}\n"));
+    for (sig, sig_params) in &signals_map {
+        if sig_params.is_empty() {
+            out.push_str(&format!("  signal {sig}\n"));
+        } else {
+            let joined: Vec<String> = sig_params
+                .iter()
+                .map(|(pname, pty)| format!("{pname}: {pty}"))
+                .collect();
+            out.push_str(&format!("  signal {sig}({})\n", joined.join(", ")));
+        }
     }
 
     if !prop_list.is_empty() || !variant_names.is_empty() || !signals.is_empty() {
@@ -1202,7 +1220,8 @@ pub(in crate::import) struct LowerCtx<'a> {
     pub(super) variant_arm_lookup: &'a BTreeMap<String, String>,
     pub(super) props: &'a mut BTreeMap<String, String>,
     pub(super) slots: BTreeSet<String>,
-    pub(super) signals: BTreeSet<String>,
+    /// Declared component signals mapped to their typed parameter lists (`name -> [(param, type)]`).
+    pub(super) signals: BTreeMap<String, Vec<(String, String)>>,
     pub(super) used_tokens: bool,
     pub(super) used_component_imports: BTreeMap<String, String>,
     pub(super) used_triggers: BTreeSet<String>,
@@ -1373,8 +1392,13 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
             {
                 continue;
             }
-            if let Some((ev, sig)) = parse_declarative_signal_attr(k, v, true) {
-                ctx.signals.insert(sig.clone());
+            if let Some((ev, sig, explicit_params)) =
+                parse_declarative_signal_attr(k, v, true, None, None)
+            {
+                let entry_params = ctx.signals.entry(sig.clone()).or_default();
+                if entry_params.is_empty() && !explicit_params.is_empty() {
+                    *entry_params = explicit_params;
+                }
                 node_signals.push((ev, sig));
                 continue;
             }
@@ -1422,18 +1446,7 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
             }
         }
 
-        let mut children = Vec::new();
-        for child in &el.children {
-            match child {
-                HtmlAstNode::Element(ce) => {
-                    children.push(IrChild::Element(lower_element(ce, false, ctx)));
-                }
-                HtmlAstNode::Text(t) if !t.trim().is_empty() => {
-                    lower_text_segments(t.trim(), &mut children, ctx);
-                }
-                _ => {}
-            }
-        }
+        let children = lower_children(&el.children, ctx);
 
         return IrNode {
             tag: entry.component_name.clone(),
@@ -1460,8 +1473,10 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
     let mut attrs: BTreeMap<String, String> = BTreeMap::new();
     let mut node_signals: Vec<(String, String)> = Vec::new();
 
+    let input_type_attr = el.attr("type").map(|s| s.to_ascii_lowercase());
     // Copy safe HTML attributes, lifting declarative signals (`data-signal` / `onClick="sig"` /
-    // `onPress="sig"` / `onChange="sig"`) into native Paperclip `signal` + `on <event> -> <sig>`.
+    // `onPress="sig"` / `onInput="setQuery"` / `onChange="setFilter"`) into native Paperclip
+    // `signal` (with inferred typed params on form controls!) + `on <event> -> <sig>`.
     for (k, v) in &el.attrs {
         if matches!(k.as_str(), "class" | "className" | "style" | "data-component" | "data-name")
             || k.starts_with("data-variant-")
@@ -1469,8 +1484,17 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
         {
             continue;
         }
-        if let Some((ev, sig)) = parse_declarative_signal_attr(k, v, false) {
-            ctx.signals.insert(sig.clone());
+        if let Some((ev, sig, inferred_params)) = parse_declarative_signal_attr(
+            k,
+            v,
+            false,
+            Some(tag_lower.as_str()),
+            input_type_attr.as_deref(),
+        ) {
+            let entry_params = ctx.signals.entry(sig.clone()).or_default();
+            if entry_params.is_empty() && !inferred_params.is_empty() {
+                *entry_params = inferred_params;
+            }
             node_signals.push((ev, sig));
             continue;
         }
@@ -1490,6 +1514,17 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
             "tabIndex" => "tabindex",
             other => other,
         };
+        let trimmed_v = v.trim();
+        if trimmed_v.starts_with('{') && trimmed_v.ends_with('}') {
+            let inner = trimmed_v[1..trimmed_v.len() - 1].trim();
+            if let Some((prop_name, default_val)) = parse_prop_interpolation(inner) {
+                ctx.props
+                    .entry(prop_name.clone())
+                    .or_insert_with(|| default_val.unwrap_or_default());
+                attrs.insert(pc_attr.to_string(), format!("__pc_prop__:{prop_name}"));
+                continue;
+            }
+        }
         attrs.insert(pc_attr.to_string(), v.clone());
     }
 
@@ -1724,9 +1759,25 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
     }
     variant_styles.retain(|_, decls| !decls.is_empty());
 
-    // Lower children.
+    // Lower children (shared helper ensures `<slot name="...">` works inside both HTML and kit components!).
+    let children = lower_children(&el.children, ctx);
+
+    IrNode {
+        tag: tag_lower,
+        component_ref: None,
+        name: node_name,
+        attrs,
+        signals: node_signals,
+        extends_styles: Vec::new(),
+        base_styles,
+        variant_styles,
+        children,
+    }
+}
+
+fn lower_children(raw_children: &[HtmlAstNode], ctx: &mut LowerCtx<'_>) -> Vec<IrChild> {
     let mut children = Vec::new();
-    for child in &el.children {
+    for child in raw_children {
         match child {
             HtmlAstNode::Text(raw_text) => {
                 let trimmed = raw_text.trim();
@@ -1744,18 +1795,7 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| "children".into());
                     ctx.slots.insert(slot_name.clone());
-                    let mut fallback = Vec::new();
-                    for fc in &child_el.children {
-                        match fc {
-                            HtmlAstNode::Element(fe) => {
-                                fallback.push(IrChild::Element(lower_element(fe, false, ctx)));
-                            }
-                            HtmlAstNode::Text(ft) if !ft.trim().is_empty() => {
-                                lower_text_segments(ft.trim(), &mut fallback, ctx);
-                            }
-                            _ => {}
-                        }
-                    }
+                    let fallback = lower_children(&child_el.children, ctx);
                     children.push(IrChild::Slot {
                         name: slot_name,
                         fallback,
@@ -1766,29 +1806,30 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
             }
         }
     }
-
-    IrNode {
-        tag: tag_lower,
-        component_ref: None,
-        name: node_name,
-        attrs,
-        signals: node_signals,
-        extends_styles: Vec::new(),
-        base_styles,
-        variant_styles,
-        children,
-    }
+    children
 }
 
-/// Extract a declarative Paperclip signal forward `(event, signal_name)` from an HTML/JSX
-/// attribute like `data-signal="incrementClicked"`, `onPress="incrementClicked"`,
-/// `onPressed="incrementClicked"`, `onClick={incrementClicked}`, or `onChange="queryChanged"`.
+fn is_valid_pc_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Extract a declarative Paperclip signal forward `(event, signal_name, typed_params)` from an
+/// HTML/JSX attribute like `data-signal="increment"`, `onPressed="increment"`,
+/// `onInput="setQuery"` (auto-infers `(value: string)` on `<input>`/`<textarea>`/`<select>`, or
+/// `(checked: boolean)` on checkbox), or explicit `onSelect="picked(id: string)"`.
 /// Imperative JS closures like `onClick={() => foo()}` return `None`.
 fn parse_declarative_signal_attr(
     attr_name: &str,
     raw_val: &str,
     is_component: bool,
-) -> Option<(String, String)> {
+    tag_lower: Option<&str>,
+    input_type: Option<&str>,
+) -> Option<(String, String, Vec<(String, String)>)> {
     let trimmed = raw_val
         .trim()
         .trim_start_matches('{')
@@ -1796,32 +1837,47 @@ fn parse_declarative_signal_attr(
         .trim()
         .trim_matches('"')
         .trim_matches('\'');
-    let is_valid_ident = !trimmed.is_empty()
-        && trimmed
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && trimmed
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if !is_valid_ident {
-        return None;
-    }
 
-    if attr_name == "data-signal" {
-        return Some(("press".to_string(), trimmed.to_string()));
-    }
-    if let Some(ev_rest) = attr_name.strip_prefix("data-signal-") {
-        let ev = to_camel_case(ev_rest);
-        if !ev.is_empty() {
-            return Some((ev, trimmed.to_string()));
+    // Support both `sigName` and explicit `sigName(value: string, id: number)`.
+    let (sig_name, mut params) = if let Some((head, rest)) = trimmed.split_once('(') {
+        let head = head.trim();
+        let inner = rest.strip_suffix(')')?.trim();
+        if !is_valid_pc_ident(head) {
+            return None;
         }
-    }
-    if let Some(rest) = attr_name.strip_prefix("on") {
+        let mut parsed_params = Vec::new();
+        if !inner.is_empty() {
+            for part in inner.split(',') {
+                let (pname, pty) = part.split_once(':')?;
+                let pname = pname.trim();
+                let pty = pty.trim();
+                if !is_valid_pc_ident(pname) || !is_valid_pc_ident(pty) {
+                    return None;
+                }
+                parsed_params.push((pname.to_string(), pty.to_string()));
+            }
+        }
+        (head.to_string(), parsed_params)
+    } else {
+        if !is_valid_pc_ident(trimmed) {
+            return None;
+        }
+        (trimmed.to_string(), Vec::new())
+    };
+
+    let event = if attr_name == "data-signal" {
+        "press".to_string()
+    } else if let Some(ev_rest) = attr_name.strip_prefix("data-signal-") {
+        let ev = to_camel_case(ev_rest);
+        if ev.is_empty() {
+            return None;
+        }
+        ev
+    } else if let Some(rest) = attr_name.strip_prefix("on") {
         if rest.is_empty() || !rest.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
             return None;
         }
-        let event = if is_component {
+        if is_component {
             let mut chars = rest.chars();
             let first = chars.next().unwrap().to_ascii_lowercase();
             let mut ev = String::with_capacity(rest.len());
@@ -1833,13 +1889,30 @@ fn parse_declarative_signal_attr(
                 "Click" | "Press" | "Pressed" => "press".to_string(),
                 "Change" => "change".to_string(),
                 "Input" => "input".to_string(),
+                "Commit" => "commit".to_string(),
                 "Submit" => "submit".to_string(),
                 _ => return None,
             }
-        };
-        return Some((event, trimmed.to_string()));
+        }
+    } else {
+        return None;
+    };
+
+    // Infer canonical typed payload for form control `input` / `change` / `commit` signals when
+    // no explicit parameter list was specified.
+    if params.is_empty() && !is_component {
+        if matches!(tag_lower, Some("input" | "textarea" | "select"))
+            && matches!(event.as_str(), "input" | "change" | "commit")
+        {
+            if tag_lower == Some("input") && matches!(input_type, Some("checkbox" | "radio")) {
+                params.push(("checked".to_string(), "boolean".to_string()));
+            } else {
+                params.push(("value".to_string(), "string".to_string()));
+            }
+        }
     }
-    None
+
+    Some((event, sig_name, params))
 }
 
 pub(super) fn decode_html_entities(s: &str) -> String {
@@ -2035,7 +2108,16 @@ fn classify_token_kind(name: &str, is_color: bool, px: Option<f64>, number: Opti
     if lower.contains("opacity") || lower.contains("alpha") {
         return TokenKind::Opacity;
     }
-    if lower.contains("radius") || lower.contains("corner") {
+    // Recognize `radius`, `corner`, `rad*`, and camelCase `r<Upper>` (`rCard`, `rBtn`, `rRow`, `rPill`).
+    let is_short_radius = name
+        .strip_prefix('r')
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|c| c.is_ascii_uppercase());
+    if lower.contains("radius")
+        || lower.contains("corner")
+        || is_short_radius
+        || lower.starts_with("rad")
+    {
         return TokenKind::Radius;
     }
     if lower.contains("font") || lower.contains("text") || lower.contains("size") {
@@ -2043,16 +2125,26 @@ fn classify_token_kind(name: &str, is_color: bool, px: Option<f64>, number: Opti
             return TokenKind::FontSize;
         }
     }
-    if lower.contains("space") || lower.contains("gap") || lower.contains("pad") || lower.starts_with("s1") || lower.starts_with("s2") || lower.starts_with("s4") || lower.starts_with("s6") {
+    // Recognize `space`, `gap`, `pad`, `s1..s9`, and camelCase `sp<Upper>` (`spXs`, `spSm`, `spMd`, `spLg`).
+    let is_short_spacing = name
+        .strip_prefix("sp")
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|c| c.is_ascii_uppercase());
+    if lower.contains("space")
+        || lower.contains("gap")
+        || lower.contains("pad")
+        || is_short_spacing
+        || lower.starts_with("s1")
+        || lower.starts_with("s2")
+        || lower.starts_with("s4")
+        || lower.starts_with("s6")
+    {
         return TokenKind::Spacing;
     }
     if lower.contains("width") || lower.contains("ring") || lower.contains("focus") {
         return TokenKind::Width;
     }
-    if px.is_some() {
-        return TokenKind::Spacing;
-    }
-    if number.map(|n| (0.0..=1.0).contains(&n)).unwrap_or(false) {
+    if number.map(|n| (0.0..=1.0).contains(&n)).unwrap_or(false) && px.is_none() {
         return TokenKind::Opacity;
     }
     TokenKind::Other

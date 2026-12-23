@@ -23,36 +23,41 @@ pub(super) fn apply_tailwind_class(
         return;
     }
 
-    let mut variant_key: Option<String> = None;
+    let mut variant_parts: Vec<String> = Vec::new();
+    let mut push_variant = |v: String| {
+        if !v.is_empty() && !variant_parts.iter().any(|existing| existing == &v) {
+            variant_parts.push(v);
+        }
+    };
     for prefix in parts {
         match prefix {
-            "hover" => variant_key = Some("hover".into()),
+            "hover" => push_variant("hover".into()),
             "active" => {
                 if let Some(arm) = ctx.variant_arm_lookup.get("active") {
                     if !arm.is_empty() {
-                        variant_key = Some(arm.clone());
+                        push_variant(arm.clone());
                     }
                 } else {
-                    variant_key = Some("press".into());
+                    push_variant("press".into());
                 }
             }
-            "focus" | "focus-visible" => variant_key = Some("focus".into()),
-            "focus-within" => variant_key = Some("focusWithin".into()),
-            "disabled" => variant_key = Some("disabled".into()),
-            "checked" => variant_key = Some("checked".into()),
-            "open" | "data-[state=open]" => variant_key = Some("open".into()),
-            "dark" => variant_key = Some("dark".into()),
-            "light" => variant_key = Some("light".into()),
-            "rtl" => variant_key = Some("rtl".into()),
-            "motion-reduce" => variant_key = Some("reducedMotion".into()),
+            "focus" | "focus-visible" => push_variant("focus".into()),
+            "focus-within" => push_variant("focusWithin".into()),
+            "disabled" => push_variant("disabled".into()),
+            "checked" => push_variant("checked".into()),
+            "open" | "data-[state=open]" => push_variant("open".into()),
+            "dark" => push_variant("dark".into()),
+            "light" => push_variant("light".into()),
+            "rtl" => push_variant("rtl".into()),
+            "motion-reduce" => push_variant("reducedMotion".into()),
             "sm" | "md" | "lg" => {
                 ctx.used_triggers.insert(prefix.to_string());
-                variant_key = Some(prefix.to_string());
+                push_variant(prefix.to_string());
             }
             other => {
                 if let Some(arm) = ctx.variant_arm_lookup.get(other) {
                     if !arm.is_empty() {
-                        variant_key = Some(arm.clone());
+                        push_variant(arm.clone());
                     }
                 } else {
                     ctx.unmapped_classes.insert(raw.to_string());
@@ -61,6 +66,11 @@ pub(super) fn apply_tailwind_class(
             }
         }
     }
+    let variant_key: Option<String> = if variant_parts.is_empty() {
+        None
+    } else {
+        Some(variant_parts.join(" + "))
+    };
 
     let mut decls = decode_tailwind_utility(utility, raw, ctx);
     // Support custom `<style>` class selectors (both plain `.op-oled` and variant-prefixed `mode-drum:op-led-glow-cobalt`)!
@@ -871,9 +881,15 @@ pub(super) fn resolve_tailwind_color(
     if let Some(rgb) = tailwind_palette_rgb(base_arg) {
         let hex = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
         if let Some((tok, dist)) = ctx.options.tokens.snap_color(rgb, role) {
-            if dist <= 22.0 {
+            if dist <= 22.0 || ctx.options.force_token_snap {
                 ctx.used_tokens = true;
-                let strat = if dist <= 18.0 { "exact-color-snap" } else { "perceptual-color-snap" };
+                let strat = if dist <= 18.0 {
+                    "exact-color-snap"
+                } else if dist <= 22.0 {
+                    "perceptual-color-snap"
+                } else {
+                    "forced-token-snap"
+                };
                 record_snap(ctx, full_class, prop, &tok.name, strat);
                 return Some(format!("{}.{}", ctx.options.token_alias, tok.name));
             }
@@ -987,9 +1003,15 @@ pub(super) fn snap_css_color(
     }
     if let Some(rgb) = parse_color_rgb(val) {
         if let Some((tok, dist)) = ctx.options.tokens.snap_color(rgb, role) {
-            if dist <= 22.0 {
+            if dist <= 22.0 || ctx.options.force_token_snap {
                 ctx.used_tokens = true;
-                let strat = if dist <= 18.0 { "exact-color-snap" } else { "perceptual-color-snap" };
+                let strat = if dist <= 18.0 {
+                    "exact-color-snap"
+                } else if dist <= 22.0 {
+                    "perceptual-color-snap"
+                } else {
+                    "forced-token-snap"
+                };
                 record_snap(ctx, source, prop, &tok.name, strat);
                 return format!("{}.{}", ctx.options.token_alias, tok.name);
             }
