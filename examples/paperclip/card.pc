@@ -1,0 +1,95 @@
+target html
+
+import "./themes/midnight.pc" as midnight
+import "./themes/web-styles.pc" as web
+import "./currents.pc" as currents
+
+/**
+ * Hero card component demonstrating Paperclip v2:
+ * - Zero-cascade styling + `:root` CSS custom properties
+ * - Full DNF variant triggers (`style variant primary + hovered, stirred`)
+ * - Grid `[line-name]`, `calc()`, physical spring `linear()` transitions, scroll blends
+ * - Cross-target mounting: embeds a live `dotwork/skin` WGSL shader (`currents.Currents`)!
+ * @frame(x: 40, y: 40, width: 520, height: 240)
+ */
+public component HeroCard {
+  prop title = "Currents"
+  prop subtitle = "Explicit zero-cascade styling"
+
+  variant primary
+  variant hovered trigger { web.interactive }
+  variant narrow trigger { web.narrow }
+  variant stirred
+  transition * <-> stirred { motion: spring(duration: 0.42s, bounce: 0.15) }
+  blend scroll {
+    0 -> *
+    1 -> stirred
+  }
+
+  render article root {
+    style extends web.panelSurface {
+      display: grid
+      grid-template-columns: [sidebar] 140px [main] 1fr
+      gap: 16px
+      padding: 20px 24px
+      width: calc(100% - 32px)
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08)
+    }
+    style variant primary + hovered, stirred {
+      border-color: var(midnight.hot2)
+      transform: translateY(-2px)
+    }
+    style variant narrow {
+      grid-template-columns: 1fr
+    }
+    div sidebar {
+      style {
+        grid-column: sidebar
+      }
+      currents.Currents preview(flow.lines: 148, ink.lines: var(midnight.hot2), cyanWake: true)
+      text subtitle as kicker {
+        style extends web.monoCaption {
+          color: var(midnight.hot3)
+        }
+      }
+    }
+    div body {
+      style {
+        grid-column: main
+        display: flex
+        flex-direction: column
+        gap: 8px
+      }
+      h2 heading {
+        style {
+          margin: 0
+          font-size: 22px
+          color: var(midnight.ink)
+        }
+        text title
+      }
+      slot children {
+        p {
+          text "Default card content"
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Preview artboard frame instantiating HeroCard with an instance-scoped nested override.
+ * @frame(x: 600, y: 40, width: 520, height: 240)
+ */
+HeroCard(title: "Currents — Paperclip", subtitle: "Multi-Target", primary: true) {
+  override body.heading {
+    style {
+      color: var(midnight.hot2)
+    }
+  }
+  insert children {
+    p {
+      text "Shared theme tokens power HTML, WGSL shaders, and Brushwork books."
+    }
+  }
+}

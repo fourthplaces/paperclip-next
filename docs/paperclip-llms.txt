@@ -1,0 +1,111 @@
+# Paperclip v2 (`.pc`) Language Card
+
+> Zero implicit CSS cascade; target-agnostic AST with `TargetSchema` validation.
+
+## 1. File Roles
+- **TokenFile** (no `target`/components): `type`, `token`, `font`, `namespace`, `variant`, `token variant` (cross-target).
+- **StyleLibrary** (`target <id>`, no components): `public style` & `public trigger`.
+- **Canvas** (`target <id>`, components/frames): renderable UI/scene.
+
+## 2. Top-Level Declarations
+- `target <id>` — Engine target (omit in token files -> `any`; default `html`).
+- `import "./file.pc" as alias` — Import `public` decls from another `.pc` file.
+- `[public] type Name = <TypeExpr>` — Record, `T[]`, `[A,B]`, union, optional, or alias.
+- `[public] token name[: T] = <expr> | token { a: v }` — Token or grouped block (color/length/icon/list/map/ref).
+- `[public] font Name { src|url, weight?, display? }` — Target-agnostic font.
+- `[public] namespace ns { ... }` — Nested scope for decls.
+- `[public] variant mode [trigger { ... }]` — Document theme/responsive mode.
+- `token variant mode { tok: <expr> }` — Override tokens under active document variant(s).
+- `[public] style name [extends a, b] { k: v }` — Style mixin & app export; 1-level nested `style variant|"::..."|global`.
+- `[public] trigger name { ... }` — Named trigger predicate(s).
+- `[public] transition name { ... }` — Named transition preset (duration, easing, spring).
+- `[public] component Name [implements Type] { ... }` — Component with props, variants, transitions, blends, `render`.
+- `<Tag> [name](args) { ... }` — Top-level artboard frame.
+
+## 3. Component Anatomy & Inspector Docco
+- `script(src: "./mod.ts", target: "react")` — Attach host code module.
+- `prop name[?][: TypeExpr] [= default] [where { ... }]` — Typed prop (`string|int|number|bool|color|length|angle|percent|insets|vec2|vec3|seed|asset|slot`, `T[]`, `[A,B]`, record/union); `where { min, max, step, control }`.
+- `prop namespace ns { prop ... }` — Grouped props (`ns.prop`).
+- `variant name [trigger { ... }]` — Bool state: `open|focusWithin|disabled|checked|highContrast|reducedMotion|reducedTransparency|rtl`, `viewport.*`/`container.*`/`system.*`/`input.*`, CSS, or prop.
+- `variant group = a | b | c [trigger { ... }]` — Exclusive variant (first is default).
+- `transition a <-> b [on trig] { duration: 0.3s }` — Transition (`->`/`<->`; `enter -> open` -> `@starting-style`).
+- `blend driver { 0: idle, 1: active }` — Driver-scrubbed blend.
+- `render <Tag> [name](args) { ... }` — Render tree (`text`, `slot`, `insert`, `style ["::..."|global "..."]`, `override`).
+- **DNF variants**: `style variant a + b, c [extends m] { ... }` (`+` AND, `,` OR).
+- **Slots & overrides**: `slot name { style { ... } style global "<t>" { ... } fallback }`, `insert name { ... }`, `override a.b { style/text/args }`.
+- **Docco (`/** ... */`)**: `@control`, `@min`, `@max`, `@step`, `@sweet`, `@range`, `@unit`, `@row`, `@group`, `@role`, `@hidden` (or `where { ... }`).
+- **Common instance args**: `id`, `mode`.
+
+## 4. Expressions, Tokens & Built-ins
+- **Token refs**: bare `t.accent` (`var(t.accent)` also accepted).
+- **Literals**: `#rgb`/`#rrggbb`, units (`12px`, `0.4s`, `45deg`, `100%`), `25..80`, strings/bools/`[a]`/`{ k: v }`.
+- **Fallbacks & icons**: `select(swiftui: a, html: b, fallback: c)`, `prefer(100dvh, fallback: 100vh)`, `glass(fallback: t.overlay)`, `icon(sf: "...", material: "...", lucide: "...")`.
+- **Built-ins**: `clamp(v, lo, hi)`, `lerp(a, b, t)`, `mix(a, b, t)`, `min(a, b, ...)`, `max(a, b, ...)`, `round(v)`, `calc(expr)`, `shade(hex)`, `tint(hex, amt)`, `darken(hex, amt)`.
+
+## 5. Canonical Example
+```pc
+// tokens.pc (TokenFile — no target)
+public token surface = #141820
+public token ink = #f4f6fb
+public token accent = #52ffd8
+public token space04 = 16px
+public variant light
+token variant light {
+  surface: #ffffff
+  ink: #111318
+}
+```
+
+```pc
+// card.pc (Canvas)
+target html
+import "./tokens.pc" as t
+
+public type Border = { width: length, color: color }
+
+public style cardBase {
+  background: t.surface
+  color: t.ink
+  padding: t.space04
+  borderRadius: 12px
+}
+
+/** Primary card. @frame(x: 0, y: 0, width: 320, height: 180) */
+public component ActionCard {
+  prop title: string = "Ready"
+  /** @group("Stroke") */
+  prop border?: Border
+  variant hasBorder trigger { border }
+  variant tone = neutral | accent
+
+  render article root {
+    style extends cardBase { display: flex; flexDirection: column; gap: 8px }
+    style variant hasBorder { borderWidth: border.width; borderColor: border.color }
+    style variant hover { borderColor: t.accent }
+    style variant accent + hover { background: tint(t.accent, 0.12) }
+    h2 heading { text title }
+    slot children { p { text "Default body" } }
+  }
+}
+
+public component Demo {
+  render div frame {
+    ActionCard(title: "Launch", tone: "accent", border: { width: 1px, color: t.accent }) {
+      override heading { style { color: t.accent } }
+      insert children { span { text "All systems nominal" } }
+    }
+  }
+}
+```
+
+## 6. Altitudes & Pitfalls
+- **Syntax**: Parse/grammar errors.
+- **Target**: Token-file purity, unknown targets, cross-target mismatches.
+- **Graph**: Unresolved imports/types/tokens/mixins/components, cycles.
+- **Component**: Duplicate decls, type/prop/slot/variant/override errors.
+- **Style**: Undeclared variant names in `style variant ...`.
+- **Lint**: Unused imports/tokens/components, hardcoded literals matching tokens.
+- Export with `public` (not `export`); args use `k: v` (not `=`).
+- Bare portable states (`hover|focus|press|disabled|open|dark|highContrast|reducedMotion`); quote CSS triggers (`":focus-visible"`).
+- Styles in `style { ... }` (camelCase, bare `t.accent`); `override` needs named nodes; no root `style global`; `slot { style }` inherited-only.
+- Lint escapes: `// pc-allow(<rule>): <reason>`. Import in React/Vite: `import { Name } from "./file.pc"`.

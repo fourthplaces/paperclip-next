@@ -1,0 +1,68 @@
+{
+  "id": "custom/star-drifter",
+  "label": "Star Drifter Arcade",
+  "description": "Playable 60fps neon space-arcade arena engine authored declaratively in Paperclip .pc files.",
+  "runtime": "web-dom",
+  "mountable": true,
+  "allowUnknownElements": false,
+  "elements": [
+    {
+      "tag": "Arena",
+      "description": "Deep-space arena configuration and nebula palette.",
+      "allowedArgs": ["bgTop", "bgBottom", "starCount", "difficulty"],
+      "args": [
+        { "name": "bgTop", "label": "Space Top", "group": "Backdrop", "type": "color", "default": "#050714", "doc": "Space Top" },
+        { "name": "bgBottom", "label": "Nebula Glow", "group": "Backdrop", "type": "color", "default": "#121b3d", "doc": "Nebula Glow" },
+        { "name": "starCount", "label": "Star Density", "group": "Gameplay", "type": "number", "default": 95, "min": 20, "max": 200, "step": 5, "doc": "Stars" },
+        { "name": "difficulty", "label": "Difficulty", "group": "Gameplay", "type": "number", "default": 1.0, "min": 0.5, "max": 2.5, "step": 0.1, "sweetRange": [0.8, 1.5], "unit": "×", "doc": "Difficulty" }
+      ],
+      "strictArgs": false
+    },
+    {
+      "tag": "Ship",
+      "description": "Player starfighter spawn & tuning.",
+      "allowedArgs": ["x", "y", "speed", "fireRate", "hullColor"],
+      "args": [
+        { "name": "x", "label": "X", "prefix": "X", "group": "Spawn", "rowGroup": "pos", "display": "box", "type": "number", "default": 380, "min": 40, "max": 900, "step": 4, "doc": "Spawn X" },
+        { "name": "y", "label": "Y", "prefix": "Y", "group": "Spawn", "rowGroup": "pos", "display": "box", "type": "number", "default": 365, "min": 40, "max": 520, "step": 4, "doc": "Spawn Y" },
+        { "name": "speed", "label": "Thrust", "group": "Handling", "type": "number", "default": 320, "min": 140, "max": 520, "step": 10, "sweetRange": [260, 380], "doc": "Thrust Speed" },
+        { "name": "fireRate", "label": "Fire Rate", "group": "Handling", "type": "number", "default": 8.0, "min": 2, "max": 16, "step": 0.5, "unit": "/s", "doc": "Fire Rate" },
+        { "name": "hullColor", "label": "Hull Accent", "group": "Style", "type": "color", "default": "#52ffd8", "doc": "Hull Accent" }
+      ],
+      "strictArgs": false
+    },
+    {
+      "tag": "Asteroid",
+      "description": "Drifting faceted space rock that splits when blasted.",
+      "allowedArgs": ["x", "y", "radius"],
+      "args": [
+        { "name": "x", "label": "X", "prefix": "X", "group": "Placement", "rowGroup": "pos", "display": "box", "type": "number", "default": 180, "min": 0, "max": 900, "step": 4, "doc": "X" },
+        { "name": "y", "label": "Y", "prefix": "Y", "group": "Placement", "rowGroup": "pos", "display": "box", "type": "number", "default": 120, "min": 0, "max": 500, "step": 4, "doc": "Y" },
+        { "name": "radius", "label": "Radius", "group": "Placement", "type": "number", "default": 28, "min": 12, "max": 54, "step": 2, "unit": "px", "doc": "Radius" }
+      ],
+      "strictArgs": false
+    },
+    {
+      "tag": "Drone",
+      "description": "Hostile interceptor drone firing plasma bolts.",
+      "allowedArgs": ["x", "y", "tier"],
+      "args": [
+        { "name": "tier", "label": "Class", "group": "Behavior", "display": "segmented", "type": "enum", "options": ["scout", "striker", "boss"], "default": "scout", "doc": "Class" },
+        { "name": "x", "label": "X", "prefix": "X", "group": "Placement", "rowGroup": "pos", "display": "box", "type": "number", "default": 420, "min": 0, "max": 900, "step": 4, "doc": "X" },
+        { "name": "y", "label": "Y", "prefix": "Y", "group": "Placement", "rowGroup": "pos", "display": "box", "type": "number", "default": 120, "min": 0, "max": 480, "step": 4, "doc": "Y" }
+      ],
+      "strictArgs": false
+    },
+    {
+      "tag": "Beacon",
+      "description": "Collectible orbital power-up beacon.",
+      "allowedArgs": ["x", "y", "kind"],
+      "args": [
+        { "name": "kind", "label": "Power-Up", "group": "Behavior", "display": "segmented", "type": "enum", "options": ["triple", "shield", "nova"], "default": "triple", "doc": "Power-Up" },
+        { "name": "x", "label": "X", "prefix": "X", "group": "Placement", "rowGroup": "pos", "display": "box", "type": "number", "default": 520, "min": 0, "max": 900, "step": 4, "doc": "X" },
+        { "name": "y", "label": "Y", "prefix": "Y", "group": "Placement", "rowGroup": "pos", "display": "box", "type": "number", "default": 240, "min": 0, "max": 480, "step": 4, "doc": "Y" }
+      ],
+      "strictArgs": false
+    }
+  ]
+}

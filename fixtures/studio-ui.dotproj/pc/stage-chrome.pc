@@ -1,0 +1,226 @@
+target html
+
+import "./tokens.pc" as theme
+
+/**
+ * Stage Bottom Toolbar, Mode Switcher, and Creation Pipeline Strip.
+ * (Floating sidebar shells now reuse the unified `Panel` primitive from `primitives.pc`.)
+ * Compiled via `pc-react` into `stage-chrome.pc.tsx` + hash-scoped `stage-chrome.pc.css`.
+ */
+
+/**
+ * Shared floating control-bar surface reused identically by BOTH the Top Navigation Bar
+ * and Bottom Canvas Toolbar (`42px` height, `12px` radius, `7px` inner controls).
+ */
+style stageControlBar {
+  pointerEvents: auto
+  display: inline-flex
+  alignItems: center
+  gap: theme.space2
+  height: theme.controlLg
+  padding: { top: 0, right: theme.space4, bottom: 0, left: theme.space4 }
+  radius: theme.radiusPill
+  background: theme.bgPill
+  border: { width: 1px, style: solid, color: theme.border }
+  shadow: { x: 0, y: 8px, blur: 22px, color: theme.shadowPanel }
+}
+
+style stageControlBtn {
+  height: 28px
+  radius: theme.radiusPill
+  border: none
+  background: transparent
+  display: inline-flex
+  alignItems: center
+  justifyContent: center
+  color: theme.inkMuted
+  cursor: pointer
+  transition: background 110ms ease, color 110ms ease
+}
+
+/**
+ * Unified floating control bar housing Top Navigation (Design | Preview + Presence)
+ * and Bottom Canvas Toolbar (Comment, Doodle, Zoom).
+ * @aka("control bar", "bottom toolbar", "top toolbar", "stage toolbar", "canvas tools")
+ * @region("bottom-toolbar")
+ */
+public component StageToolbarPill {
+  render div root {
+    style extends stageControlBar {}
+    style variant theme.light {
+      shadow: { x: 0, y: 6px, blur: 18px, color: theme.shadowPanel }
+    }
+
+    slot children
+  }
+}
+
+/**
+ * Individual icon tool button inside `StageToolbarPill`.
+ * @aka("toolbar button", "tool button", "chat bubble tool", "comment tool button")
+ * @region("bottom-toolbar")
+ */
+public component StageToolBtn {
+  variant active
+  variant compact
+  variant disabled
+  variant hovered trigger { hovered }
+
+  render button root(type: "button") {
+    style extends stageControlBtn {
+      width: 28px
+    }
+    style variant compact {
+      width: 24px
+      height: 24px
+    }
+    style variant hovered {
+      background: theme.bgWellHover
+      color: theme.inkPrimary
+    }
+    style variant active {
+      background: theme.bgWellActive
+      color: theme.inkPrimary
+    }
+    style variant disabled {
+      opacity: 0.28
+      cursor: default
+    }
+
+    slot children
+  }
+}
+
+public component StageToolSep {
+  render span root {
+    style {
+      width: 1px
+      height: 18px
+      margin: { x: theme.space02, y: 0 }
+      background: theme.border
+      flexShrink: 0
+    }
+  }
+}
+
+/**
+ * Inline presence avatar group seated natively inside the unified top `StageToolbarPill`.
+ * @region("top-chrome")
+ */
+public component StagePresenceGroup {
+  render div root {
+    style {
+      display: inline-flex
+      alignItems: center
+      gap: theme.space02
+      padding: { x: theme.space02, y: 0 }
+    }
+    slot children
+  }
+}
+
+/**
+ * Upper chrome Design | Preview mode switcher bar, unified with `StageToolbarPill`.
+ * @aka("mode switcher", "design preview toggle", "top mode bar")
+ * @region("top-chrome")
+ */
+public component StageModeSegmented {
+  render div root {
+    style extends stageControlBar {}
+    style variant theme.light {
+      shadow: { x: 0, y: 6px, blur: 18px, color: theme.shadowPanel }
+    }
+
+    slot children
+  }
+}
+
+public component StageModeBtn {
+  variant active
+  variant iconOnly
+  variant hovered trigger { hover }
+
+  render button root(type: "button") {
+    style extends stageControlBtn {
+      gap: theme.space3
+      padding: { x: theme.space5, y: 0 }
+      color: theme.inkMuted
+      font: { family: inherit, size: theme.textCaption, weight: 500, letterSpacing: -0.005em }
+      whiteSpace: nowrap
+    }
+    style variant iconOnly {
+      width: 28px
+      padding: 0
+    }
+    style variant hovered {
+      color: theme.inkPrimary
+      background: theme.bgWellHover
+    }
+    style variant active {
+      background: theme.bgWellActive
+      color: theme.inkPrimary
+      font: { weight: 600 }
+    }
+
+    slot children {
+      text "Design"
+    }
+  }
+}
+
+public component PipelinePillBar {
+  render div root {
+    style {
+      pointerEvents: auto
+      display: inline-flex
+      alignItems: center
+      gap: theme.space01
+      padding: { x: theme.space03, y: theme.space02 }
+      radius: theme.radiusPill
+      background: theme.bgPill
+      border: { width: 1px, style: solid, color: theme.border }
+      shadow: { x: 0, y: 8px, blur: 22px, color: theme.shadowPanel }
+    }
+
+    slot children
+  }
+}
+
+public component PipelineStageBtn {
+  variant active
+  variant disabled
+  variant hovered trigger { hovered }
+
+  render button root(type: "button") {
+    style {
+      display: inline-flex
+      alignItems: center
+      gap: theme.space02
+      padding: { x: 10px, y: theme.space02 }
+      radius: theme.radiusPill
+      border: { width: 1px, style: solid, color: transparent }
+      background: transparent
+      color: theme.muted
+      font: { family: inherit, size: theme.textXs, weight: 500 }
+      cursor: pointer
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease
+    }
+    style variant hovered {
+      color: theme.ink
+      background: theme.tintHover
+    }
+    style variant active {
+      color: theme.ivoryInk
+      background: theme.ivory
+      border: { width: 1px, style: solid, color: theme.ivory }
+    }
+    style variant disabled {
+      opacity: 0.35
+      cursor: not-allowed
+    }
+
+    slot children {
+      text "Canvas"
+    }
+  }
+}

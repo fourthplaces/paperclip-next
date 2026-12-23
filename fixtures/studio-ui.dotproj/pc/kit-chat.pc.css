@@ -1,0 +1,443 @@
+._pc_KitChatStream_div_fa5c59d3_0 {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--dw-space6, 14px);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--dw-space6, 14px);
+}
+
+._pc_KitUserMessage_div_af473df3_0 {
+  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space2, 4px);
+  min-width: 0;
+  width: 100%;
+}
+
+._pc_KitUserMessage_div_aabb6853_0 {
+  background: var(--dw-bgWellActive, rgba(255, 255, 255, 0.13));
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  color: var(--dw-inkPrimary, #eef2f6);
+  font-family: var(--dw-fontSans, "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif);
+  font-size: var(--dw-textBody, 14px);
+  line-height: 1.45;
+  max-width: 86%;
+  padding: var(--dw-space4, 8px) var(--dw-space5, 11px);
+  border-radius: var(--dw-radiusMd, 12px);
+}
+
+._pc_KitSketchAttach_div_286f8fb8_0 {
+  align-items: center;
+  background: var(--dw-bgPanelSubtle, #12161c);
+  border: 1px solid var(--dw-accentBorder, rgba(133, 174, 209, 0.36));
+  display: flex;
+  gap: var(--dw-space3, 6px);
+  min-width: 0;
+  padding: var(--dw-space2, 4px) var(--dw-space3, 6px);
+  border-radius: var(--dw-radiusInput, 7px);
+}
+
+._pc_KitAgentMessage_div_bffd4211_0 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space4, 8px);
+  min-width: 0;
+  width: 100%;
+}
+
+._pc_KitAgentMessage_span_1abb4fb7_0 {
+  color: var(--dw-inkSecondary, #b8c2ce);
+  font-family: var(--dw-fontSans, "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif);
+  font-size: var(--dw-textBody, 14px);
+  line-height: 1.5;
+}
+
+._pc_KitChatCard_div_e99c34d5_0 {
+  background: var(--dw-bgPanelSubtle, #12161c);
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space4, 8px);
+  padding: var(--dw-space5, 11px);
+  border-radius: var(--dw-radiusMd, 12px);
+  width: 100%;
+}
+
+._pc_KitChatCard_div_e99c34d5_0.v-warn {
+  border-left: 2.5px solid var(--dw-warn, #d8b577);
+}
+
+._pc_KitChatCardFooter_div_17c1685e_0 {
+  align-items: center;
+  border-top: 1px solid var(--dw-borderHairline, rgba(255, 255, 255, 0.075));
+  display: flex;
+  gap: var(--dw-space3, 6px);
+  min-width: 0;
+  padding-top: var(--dw-space4, 8px);
+}
+
+._pc_KitChatComposer_div_02e56271_0 {
+  background: var(--dw-bgPanelSubtle, #12161c);
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--dw-space4, 8px);
+  margin: var(--dw-space5, 11px);
+  margin-top: auto;
+  padding: var(--dw-space5, 11px);
+  border-radius: var(--dw-radiusMd, 12px);
+}
+
+._pc_KitChatComposer_div_894f675e_0 {
+  align-items: center;
+  display: flex;
+  gap: var(--dw-space4, 8px);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+._pc_KitChatComposer_div_5dfef8a0_0 {
+  align-items: center;
+  display: flex;
+  gap: var(--dw-space2, 4px);
+  min-width: 0;
+}
+
+._pc_KitChatComposer_button_26239928_0 {
+  align-items: center;
+  background: var(--dw-inkPrimary, #eef2f6);
+  border: 0 solid transparent;
+  color: var(--dw-inkOnSolid, #11151a);
+  cursor: pointer;
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+  border-radius: var(--dw-radiusPill, 999px);
+  width: 24px;
+}
+
+._pc_KitChoiceTile_div_d9fa33d6_0 {
+  background: var(--dw-bgPanelSubtle, #12161c);
+  border: 1px solid var(--dw-borderHairline, rgba(255, 255, 255, 0.075));
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space2, 4px);
+  min-width: 0;
+  padding: var(--dw-space3, 6px);
+  position: relative;
+  border-radius: var(--dw-radiusInput, 7px);
+}
+
+._pc_KitChoiceTile_div_d9fa33d6_0.v-active {
+  background: var(--dw-accentSoft, rgba(133, 174, 209, 0.14));
+  border: 1.5px solid var(--dw-accent, #85aed1);
+}
+
+._pc_KitChoiceTile_div_d9fa33d6_0.v-dashed {
+  align-items: center;
+  border: 1px dashed var(--dw-borderStrong, rgba(255, 255, 255, 0.16));
+  justify-content: center;
+}
+
+._pc_KitCheckDot_span_0cd0b1f3_0 {
+  align-items: center;
+  background: var(--dw-accent, #85aed1);
+  color: var(--dw-inkOnSolid, #11151a);
+  display: inline-flex;
+  height: 16px;
+  justify-content: center;
+  position: absolute;
+  border-radius: var(--dw-radiusPill, 999px);
+  right: var(--dw-space3, 6px);
+  top: var(--dw-space3, 6px);
+  width: 16px;
+}
+
+._pc_KitDraftStep_button_0b490f2d_0 {
+  align-items: center;
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  border: 0 solid transparent;
+  color: var(--dw-inkMuted, #84909e);
+  cursor: pointer;
+  display: inline-flex;
+  font-family: var(--dw-fontMono, "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, monospace);
+  font-size: var(--dw-textSmall, 12px);
+  font-weight: 500;
+  gap: var(--dw-space2, 4px);
+  height: 24px;
+  justify-content: center;
+  border-radius: var(--dw-radiusPill, 999px);
+  white-space: nowrap;
+  width: 24px;
+}
+
+._pc_KitDraftStep_button_0b490f2d_0.v-active {
+  background: var(--dw-accent, #85aed1);
+  color: var(--dw-inkOnSolid, #11151a);
+  font-weight: 600;
+}
+
+._pc_KitEngineBadge_span_9758d1a1_0 {
+  align-items: center;
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  color: var(--dw-inkSecondary, #b8c2ce);
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 28px;
+  justify-content: center;
+  border-radius: var(--dw-radiusInput, 7px);
+  width: 28px;
+}
+
+._pc_KitPinMarker_button_7a7fcc7d_0 {
+  align-items: center;
+  background: var(--dw-bgSidecar, #181d26);
+  border: 1.5px solid var(--dw-borderStrong, rgba(255, 255, 255, 0.16));
+  color: var(--dw-inkPrimary, #eef2f6);
+  cursor: pointer;
+  display: inline-flex;
+  flex-shrink: 0;
+  font-family: var(--dw-fontSans, "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif);
+  font-size: var(--dw-textSmall, 12px);
+  font-weight: 600;
+  height: 26px;
+  justify-content: center;
+  padding: 0;
+  border-radius: var(--dw-radiusPill, 999px);
+  box-shadow: 0 6px 16px var(--dw-shadowOverlay, rgba(0, 0, 0, 0.58));
+  width: 26px;
+}
+
+._pc_KitPinMarker_button_7a7fcc7d_0.v-active {
+  background: var(--dw-accent, #85aed1);
+  border: 2px solid var(--dw-bgCanvas, #0f1216);
+  color: var(--dw-inkOnSolid, #11151a);
+  box-shadow: 0 8px 20px var(--dw-shadowOverlay, rgba(0, 0, 0, 0.58));
+}
+
+._pc_KitPinMarker_button_7a7fcc7d_0.v-working {
+  background: var(--dw-propSoft, rgba(194, 173, 224, 0.14));
+  border: 1.5px solid var(--dw-prop, #c2ade0);
+  color: var(--dw-prop, #c2ade0);
+}
+
+._pc_KitPinMarker_button_7a7fcc7d_0.v-resolved {
+  background: var(--dw-bgPanelSubtle, #12161c);
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  color: var(--dw-inkMuted, #84909e);
+}
+
+._pc_KitPinMarker_button_7a7fcc7d_0.v-detached {
+  background: var(--dw-warnSoft, rgba(216, 181, 119, 0.14));
+  border: 1.5px dashed var(--dw-warnBorder, rgba(216, 181, 119, 0.34));
+  color: var(--dw-warn, #d8b577);
+}
+
+._pc_KitPinActivityPill_span_c655e461_0 {
+  align-items: center;
+  background: var(--dw-bgSidecar, #181d26);
+  border: 1px solid var(--dw-propBorder, rgba(194, 173, 224, 0.34));
+  color: var(--dw-inkPrimary, #eef2f6);
+  display: flex;
+  font-family: var(--dw-fontSans, "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif);
+  font-size: var(--dw-textSmall, 12px);
+  font-weight: 500;
+  gap: var(--dw-space2, 4px);
+  height: 24px;
+  min-width: 0;
+  padding: 0 var(--dw-space4, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+  box-shadow: 0 6px 16px var(--dw-shadowOverlay, rgba(0, 0, 0, 0.58));
+  white-space: nowrap;
+}
+
+._pc_KitPinBreadcrumb_button_9d5d5a44_0 {
+  align-items: center;
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  border: 1px solid transparent;
+  color: var(--dw-inkSecondary, #b8c2ce);
+  cursor: pointer;
+  display: inline-flex;
+  font-family: var(--dw-fontSans, "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif);
+  font-size: var(--dw-textSmall, 12px);
+  font-weight: 500;
+  gap: var(--dw-space1, 2px);
+  height: 20px;
+  padding: 0 var(--dw-space3, 6px);
+  border-radius: var(--dw-radiusXs, 4px);
+  white-space: nowrap;
+}
+
+._pc_KitPinBreadcrumb_button_9d5d5a44_0.v-active {
+  background: var(--dw-accentSoft, rgba(133, 174, 209, 0.14));
+  border: 1px solid var(--dw-accentBorder, rgba(133, 174, 209, 0.36));
+  color: var(--dw-accent, #85aed1);
+  font-weight: 600;
+}
+
+._pc_KitPinCard_div_18f6ead8_0 {
+  background: var(--dw-bgSidecar, #181d26);
+  border: 1px solid var(--dw-borderStrong, rgba(255, 255, 255, 0.16));
+  color: var(--dw-inkPrimary, #eef2f6);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--dw-radiusLg, 14px);
+  box-shadow: 0 18px 48px var(--dw-shadowOverlay, rgba(0, 0, 0, 0.58));
+  width: 304px;
+}
+
+._pc_KitPinCard_div_18f6ead8_0.v-thread {
+  width: 320px;
+}
+
+._pc_KitPinCard_div_78f3fe8b_0 {
+  align-items: center;
+  border-bottom: 1px solid var(--dw-borderHairline, rgba(255, 255, 255, 0.075));
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--dw-space4, 8px);
+  justify-content: space-between;
+  min-height: 38px;
+  min-width: 0;
+  padding: var(--dw-space3, 6px) var(--dw-space5, 11px);
+}
+
+._pc_KitPinCard_div_453ad4f7_0 {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--dw-space2, 4px);
+  min-width: 0;
+}
+
+._pc_KitPinCard_div_3a8421e8_0 {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--dw-space1, 2px);
+  min-width: 0;
+}
+
+._pc_KitPinCard_div_ce1d354d_0 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space4, 8px);
+  min-width: 0;
+  padding: var(--dw-space5, 11px);
+}
+
+._pc_KitPinCard_div_92c61b91_0 {
+  align-items: center;
+  background: var(--dw-bgPanelSubtle, #12161c);
+  border-top: 1px solid var(--dw-borderHairline, rgba(255, 255, 255, 0.075));
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--dw-space3, 6px);
+  justify-content: space-between;
+  min-width: 0;
+  padding: var(--dw-space4, 8px) var(--dw-space5, 11px);
+}
+
+._pc_KitPinCard_div_5c7da2a5_0 {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: var(--dw-space2, 4px);
+  min-width: 0;
+}
+
+._pc_KitPinCard_div_fb275c7e_0 {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--dw-space2, 4px);
+  min-width: 0;
+}
+
+._pc_KitPinReplyBar_div_710702fb_0 {
+  align-items: center;
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  border: 1px solid var(--dw-borderHairline, rgba(255, 255, 255, 0.075));
+  display: flex;
+  flex: 1;
+  gap: var(--dw-space4, 8px);
+  height: var(--dw-controlMd, 32px);
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0 var(--dw-space2, 4px) 0 var(--dw-space3, 6px);
+  border-radius: var(--dw-radiusInput, 7px);
+}
+
+._pc_KitPinReplyBar_div_e3cf0d65_0 {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: var(--dw-space2, 4px);
+  min-width: 0;
+}
+
+.pc-s-2bdb99ef.pc-s-2bdb99ef {
+  background: var(--dw-bgPanelSubtle, #12161c);
+}
+
+.pc-s-8a866c54.pc-s-8a866c54 {
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+}
+
+.pc-s-686bfc4d.pc-s-686bfc4d {
+  display: flex;
+}
+
+.pc-s-2bc76413.pc-s-2bc76413 {
+  flex-direction: column;
+}
+
+.pc-s-bcf9c783.pc-s-bcf9c783 {
+  row-gap: var(--dw-space4, 8px);
+}
+
+.pc-s-fcdd2dc9.pc-s-fcdd2dc9 {
+  column-gap: var(--dw-space4, 8px);
+}
+
+.pc-s-3bd3f0c2.pc-s-3bd3f0c2 {
+  padding-top: var(--dw-space5, 11px);
+}
+
+.pc-s-4f51a0e5.pc-s-4f51a0e5 {
+  padding-right: var(--dw-space5, 11px);
+}
+
+.pc-s-64c646aa.pc-s-64c646aa {
+  padding-bottom: var(--dw-space5, 11px);
+}
+
+.pc-s-5257cda8.pc-s-5257cda8 {
+  padding-left: var(--dw-space5, 11px);
+}
+
+.pc-s-0e9735e3.pc-s-0e9735e3 {
+  border-top-left-radius: var(--dw-radiusMd, 12px);
+}
+
+.pc-s-3ecf4ec2.pc-s-3ecf4ec2 {
+  border-top-right-radius: var(--dw-radiusMd, 12px);
+}
+
+.pc-s-e7c4db50.pc-s-e7c4db50 {
+  border-bottom-right-radius: var(--dw-radiusMd, 12px);
+}
+
+.pc-s-bd4bd779.pc-s-bd4bd779 {
+  border-bottom-left-radius: var(--dw-radiusMd, 12px);
+}

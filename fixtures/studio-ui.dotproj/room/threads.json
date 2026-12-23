@@ -1,0 +1,520 @@
+[
+  {
+    "id": "main",
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796534581050,
+    "updatedAtMs": 1796838368665,
+    "noteOnly": false,
+    "entryCount": 0,
+    "readCursors": {
+      "p:nova": "seen-1796716073778"
+    }
+  },
+  {
+    "id": "pin-1eca3742-d410-43c1-96c9-eba72b90d904",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "ChatRoomCanvas",
+      "instancePath": "frame:6",
+      "localUv": [
+        0.5922,
+        0.5054
+      ],
+      "worldFallback": [
+        321.0,
+        1100.0
+      ],
+      "orphaned": false
+    },
+    "status": "resolved",
+    "version": 2,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796539371376,
+    "updatedAtMs": 1796544986069,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-285e5793-1420-49bf-9d81-2923dd790a18",
+    "anchor": {
+      "surface": "html",
+      "file": "stage-bars.pc",
+      "component": "",
+      "instancePath": "ca254d10-1",
+      "localUv": [
+        0.6428,
+        0.1829
+      ],
+      "worldFallback": [
+        141.3,
+        273.5
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796837218423,
+    "updatedAtMs": 1796837218423,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-47a0e140-9142-43a3-8b5a-94c64840cd48",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "ChatRoomCanvas",
+      "sourceIdHint": "342844b6-0",
+      "instancePath": "frame:6",
+      "localUv": [
+        0.5922,
+        0.7944
+      ],
+      "worldFallback": [
+        321.0,
+        1374.0
+      ],
+      "orphaned": false
+    },
+    "status": "resolved",
+    "version": 2,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796544993019,
+    "updatedAtMs": 1796545067140,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-4e84986f-b5b9-4da7-98c7-f7cd80012652",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "ChatRoomCanvas",
+      "sourceIdHint": "342844b6-0",
+      "instancePath": "frame:6",
+      "localUv": [
+        0.4754,
+        0.3911
+      ],
+      "worldFallback": [
+        264.0,
+        1101.0
+      ],
+      "orphaned": false
+    },
+    "status": "resolved",
+    "version": 2,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796544944765,
+    "updatedAtMs": 1796544986068,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-526fba17-687c-4845-a9a3-3aaaa9899764",
+    "anchor": {
+      "surface": "html",
+      "file": "stage-bars.pc",
+      "component": "",
+      "instancePath": "398201d5-1",
+      "localUv": [
+        1.0,
+        0.6358
+      ],
+      "worldFallback": [
+        566.9,
+        212.8
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796837188978,
+    "updatedAtMs": 1796837188978,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-57bc55e3-9e87-4584-b8c0-02784fe2135f",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "ChatRoomCanvas",
+      "instancePath": "frame:6",
+      "localUv": [
+        0.6208,
+        0.5432
+      ],
+      "worldFallback": [
+        1417.0,
+        233.0
+      ],
+      "orphaned": false
+    },
+    "status": "resolved",
+    "version": 2,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796534788514,
+    "updatedAtMs": 1796534919535,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-606b1faf-b407-42ab-b8fb-afe7057660fb",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "ChatRoomCanvas",
+      "instancePath": "frame:6",
+      "localUv": [
+        0.486,
+        0.5351
+      ],
+      "worldFallback": [
+        1369.0,
+        230.0
+      ],
+      "orphaned": false
+    },
+    "status": "resolved",
+    "version": 2,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796534887489,
+    "updatedAtMs": 1796535182899,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-7445c560-42a1-4cc6-ad3a-40de9a782fc5",
+    "anchor": {
+      "surface": "html",
+      "file": "stage-bars.pc",
+      "component": "",
+      "instancePath": "5c09a35e-0",
+      "localUv": [
+        0.5208,
+        0.03
+      ],
+      "worldFallback": [
+        580.6,
+        424.8
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796837314509,
+    "updatedAtMs": 1796837314509,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-74f6b491-f3b6-4a59-92b6-212f27fea463",
+    "anchor": {
+      "surface": "html",
+      "file": "inspector-panes.pc",
+      "component": "InspectorLegoKitCanvas",
+      "sourceIdHint": "676eeb96-0",
+      "instancePath": "frame:0",
+      "localUv": [
+        0.1719,
+        0.3496
+      ],
+      "worldFallback": [
+        103.0,
+        249.0
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796604834962,
+    "updatedAtMs": 1796709049363,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-825e7af2-de99-4529-bf08-1dff71de2748",
+    "anchor": {
+      "surface": "html",
+      "file": "stage-bars.pc",
+      "component": "",
+      "instancePath": "08f10baf-0",
+      "localUv": [
+        0.3792,
+        0.6229
+      ],
+      "worldFallback": [
+        638.7,
+        211.9
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796837177718,
+    "updatedAtMs": 1796837177718,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-8dc32a5f-bfc9-4941-bb76-4010dd1b34aa",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "InspectorBoardCanvas",
+      "sourceIdHint": "6e933338-0",
+      "instancePath": "frame:7",
+      "localUv": [
+        0.1711,
+        0.2074
+      ],
+      "worldFallback": [
+        648.0,
+        937.0
+      ],
+      "orphaned": false
+    },
+    "status": "resolved",
+    "version": 2,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796572775282,
+    "updatedAtMs": 1796572918911,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-9a113175-e7e0-4931-9c2b-b6bb9f581f7d",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "ChatRoomCanvas",
+      "instancePath": "frame:6",
+      "localUv": [
+        0.3427,
+        0.7216
+      ],
+      "worldFallback": [
+        1318.0,
+        299.0
+      ],
+      "orphaned": false
+    },
+    "status": "resolved",
+    "version": 2,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796534795700,
+    "updatedAtMs": 1796534919543,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-bb30c69d-e026-4ccf-a51a-9738aba10c35",
+    "anchor": {
+      "surface": "html",
+      "file": "stage-bars.pc",
+      "component": "",
+      "instancePath": "1a3adf12-0",
+      "localUv": [
+        0.557,
+        0.1115
+      ],
+      "worldFallback": [
+        616.5,
+        1159.8
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796837363118,
+    "updatedAtMs": 1796837363118,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-bcd293e0-a36f-40b7-84ca-8ed719cec5bf",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "ChatRoomCanvas",
+      "sourceIdHint": "342844b6-0",
+      "instancePath": "frame:6",
+      "localUv": [
+        0.2254,
+        0.6022
+      ],
+      "worldFallback": [
+        142.0,
+        1403.0
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796545085080,
+    "updatedAtMs": 1796545115678,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-bcf48228-1392-4be8-ae7e-7d84fd192892",
+    "anchor": {
+      "surface": "html",
+      "file": "diagnostics-ui.pc",
+      "component": "",
+      "instancePath": "f6fba1dd-0",
+      "localUv": [
+        0.592,
+        0.8959
+      ],
+      "worldFallback": [
+        1729.5,
+        306.3
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "human:designer",
+      "kind": "human",
+      "name": "Designer"
+    },
+    "createdAtMs": 1796838332164,
+    "updatedAtMs": 1796838332164,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-chat-room-review",
+    "anchor": {
+      "surface": "html",
+      "file": "studio-showcase.pc",
+      "component": "ChatRoomCanvas",
+      "localUv": [
+        0.88,
+        0.14
+      ],
+      "worldFallback": [
+        1510.0,
+        90.0
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "mcp:antigravity",
+      "kind": "agent",
+      "name": "Antigravity"
+    },
+    "createdAtMs": 1796534770530,
+    "updatedAtMs": 1796534770530,
+    "noteOnly": false,
+    "entryCount": 0
+  },
+  {
+    "id": "pin-nova-live-demo",
+    "anchor": {
+      "surface": "html",
+      "file": "desktop-window.pc",
+      "component": "DesktopWindow",
+      "sourceIdHint": "fb67e0cc-0",
+      "instancePath": "frame:0",
+      "localUv": [
+        0.24,
+        0.2
+      ],
+      "worldFallback": [
+        360.0,
+        210.0
+      ],
+      "orphaned": false
+    },
+    "status": "open",
+    "version": 1,
+    "createdBy": {
+      "id": "p:nova",
+      "kind": "agent",
+      "name": "Nova"
+    },
+    "createdAtMs": 1796709075234,
+    "updatedAtMs": 1796716016112,
+    "noteOnly": false,
+    "entryCount": 0,
+    "readCursors": {
+      "p:nova": "seen-1796716014278"
+    }
+  }
+]

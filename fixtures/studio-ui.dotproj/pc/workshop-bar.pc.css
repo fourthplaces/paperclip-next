@@ -1,0 +1,307 @@
+._pc_WorkshopExclBtn_button_0bfd00dd_0 {
+  background: transparent;
+  border: none;
+  color: var(--dw-inkMuted, #84909e);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 500;
+  height: 22px;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+  white-space: nowrap;
+}
+
+._pc_WorkshopExclBtn_button_0bfd00dd_0.v-hovered, ._pc_WorkshopExclBtn_button_0bfd00dd_0:hover {
+  background: var(--dw-bgWellHover, rgba(255, 255, 255, 0.085));
+  color: var(--dw-inkPrimary, #eef2f6);
+}
+
+._pc_WorkshopExclBtn_button_0bfd00dd_0.v-active {
+  background: var(--dw-accentSoft, rgba(133, 174, 209, 0.14));
+  color: var(--dw-accent, #85aed1);
+  font-weight: 600;
+}
+
+._pc_WorkshopExclBtn_button_0bfd00dd_0.v-derived {
+  cursor: default;
+  opacity: 0.55;
+}
+
+._pc_WorkshopExclGroup_div_90f66bcf_0 {
+  align-items: center;
+  background: var(--dw-tintSubtle, rgba(255, 255, 255, 0.045));
+  display: inline-flex;
+  gap: var(--dw-space01, 2px);
+  padding: var(--dw-space01, 2px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopFlagBtn_button_5c8dbc09_0 {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--dw-inkMuted, #84909e);
+  cursor: pointer;
+  display: inline-flex;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 500;
+  gap: var(--dw-space01, 2px);
+  height: 24px;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+  white-space: nowrap;
+}
+
+._pc_WorkshopFlagBtn_button_5c8dbc09_0.v-hovered, ._pc_WorkshopFlagBtn_button_5c8dbc09_0:hover {
+  background: var(--dw-bgWellHover, rgba(255, 255, 255, 0.085));
+  color: var(--dw-inkPrimary, #eef2f6);
+}
+
+._pc_WorkshopFlagBtn_button_5c8dbc09_0.v-active {
+  background: var(--dw-accentSoft, rgba(133, 174, 209, 0.14));
+  border: 1px solid var(--dw-accentBorder, rgba(133, 174, 209, 0.36));
+  color: var(--dw-accent, #85aed1);
+  font-weight: 600;
+}
+
+._pc_WorkshopFlagBtn_button_5c8dbc09_0.v-derived {
+  cursor: default;
+  opacity: 0.55;
+}
+
+._pc_WorkshopFlagBtn_span_e20258b4_0 {
+  display: none;
+}
+
+._pc_WorkshopFlagBtn_button_5c8dbc09_0.v-derived ._pc_WorkshopFlagBtn_span_e20258b4_0 {
+  display: inline;
+  font-size: 9px;
+  opacity: 0.75;
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0 {
+  display: contents;
+}
+
+._pc_WorkshopBarView_div_ac50da72_0 {
+  align-items: center;
+  background: var(--dw-bgPill, rgba(21, 25, 32, 0.95));
+  border: 1px solid var(--dw-accentBorder, rgba(133, 174, 209, 0.36));
+  color: var(--dw-inkPrimary, #eef2f6);
+  display: inline-flex;
+  gap: var(--dw-space02, 4px);
+  height: var(--dw-controlLg, 40px);
+  padding: 0 var(--dw-space04, 12px);
+  pointer-events: auto;
+  border-radius: var(--dw-radiusPill, 999px);
+  box-shadow: 0 8px 22px var(--dw-shadowPanel, rgba(0, 0, 0, 0.42));
+}
+
+._pc_WorkshopBarView_button_c1d76d30_0 {
+  align-items: center;
+  background: var(--dw-tintSubtle, rgba(255, 255, 255, 0.045));
+  border: none;
+  color: var(--dw-inkPrimary, #eef2f6);
+  cursor: pointer;
+  display: inline-flex;
+  font-family: inherit;
+  font-size: var(--dw-textXs, 12px);
+  font-weight: 550;
+  gap: var(--dw-space02, 4px);
+  height: 26px;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopBarView_span_2ca80924_0 {
+  color: var(--dw-inkMuted, #84909e);
+  display: inline-flex;
+}
+
+._pc_WorkshopBarView_span_25292127_0 {
+  align-items: center;
+  color: var(--dw-inkPrimary, #eef2f6);
+  display: inline-flex;
+  font-size: var(--dw-textXs, 12px);
+  font-weight: 600;
+  gap: var(--dw-space02, 4px);
+}
+
+._pc_WorkshopBarView_span_71b0ddbf_0 {
+  color: var(--dw-accent, #85aed1);
+  display: inline-flex;
+}
+
+._pc_WorkshopBarView_span_4a469e69_0 {
+  display: none;
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0.v-hasUsage ._pc_WorkshopBarView_span_4a469e69_0 {
+  background: var(--dw-tintSubtle, rgba(255, 255, 255, 0.045));
+  color: var(--dw-inkMuted, #84909e);
+  display: inline-flex;
+  font-family: var(--dw-fontMono, "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, monospace);
+  font-size: var(--dw-textMicro, 11px);
+  padding: 1px var(--dw-space02, 4px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopBarView_span_97ff4bf0_0 {
+  background: var(--dw-border, rgba(255, 255, 255, 0.1));
+  flex-shrink: 0;
+  height: 18px;
+  margin: 0 var(--dw-space01, 2px);
+  width: 1px;
+}
+
+._pc_WorkshopBarView_div_541801c2_0 {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--dw-space02, 4px);
+}
+
+._pc_WorkshopBarView_button_961c01ba_0 {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--dw-inkMuted, #84909e);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 500;
+  height: 24px;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0.v-baseActive ._pc_WorkshopBarView_button_961c01ba_0 {
+  background: var(--dw-accentSoft, rgba(133, 174, 209, 0.14));
+  border: 1px solid var(--dw-accentBorder, rgba(133, 174, 209, 0.36));
+  color: var(--dw-accent, #85aed1);
+  font-weight: 600;
+}
+
+._pc_WorkshopBarView_button_65e79612_0 {
+  display: none;
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0.v-canAddVariant ._pc_WorkshopBarView_button_65e79612_0 {
+  align-items: center;
+  background: transparent;
+  border: 1px dashed var(--dw-borderStrong, rgba(255, 255, 255, 0.16));
+  color: var(--dw-inkMuted, #84909e);
+  cursor: pointer;
+  display: inline-flex;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 500;
+  height: 24px;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0.v-addingVariant ._pc_WorkshopBarView_button_65e79612_0 {
+  display: none;
+}
+
+._pc_WorkshopBarView_div_93ad596b_0 {
+  display: none;
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0.v-addingVariant ._pc_WorkshopBarView_div_93ad596b_0 {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--dw-space01, 2px);
+}
+
+._pc_WorkshopBarView_input_cec8496b_0 {
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  border: 1px solid var(--dw-accentBorder, rgba(133, 174, 209, 0.36));
+  color: var(--dw-inkPrimary, #eef2f6);
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  height: 24px;
+  outline: none;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+  width: 108px;
+}
+
+._pc_WorkshopBarView_button_e3427e8f_0 {
+  background: var(--dw-accent, #85aed1);
+  border: none;
+  color: var(--dw-ivoryInk, #11151a);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 600;
+  height: 24px;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopBarView_div_0f3860bb_0 {
+  display: none;
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0.v-supportsViewToggle ._pc_WorkshopBarView_div_0f3860bb_0 {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--dw-space02, 4px);
+}
+
+._pc_WorkshopBarView_span_988a4f2a_0 {
+  background: var(--dw-border, rgba(255, 255, 255, 0.1));
+  flex-shrink: 0;
+  height: 18px;
+  margin: 0 var(--dw-space01, 2px);
+  width: 1px;
+}
+
+._pc_WorkshopBarView_div_2d63a4ff_0 {
+  align-items: center;
+  background: var(--dw-tintSubtle, rgba(255, 255, 255, 0.045));
+  display: inline-flex;
+  gap: var(--dw-space01, 2px);
+  padding: var(--dw-space01, 2px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopBarView_button_12b19eb9_0 {
+  background: transparent;
+  border: none;
+  color: var(--dw-inkMuted, #84909e);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 500;
+  height: 22px;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0.v-contextActive ._pc_WorkshopBarView_button_12b19eb9_0 {
+  background: var(--dw-bgWellActive, rgba(255, 255, 255, 0.13));
+  color: var(--dw-inkPrimary, #eef2f6);
+  font-weight: 600;
+}
+
+._pc_WorkshopBarView_button_89ed4993_0 {
+  background: transparent;
+  border: none;
+  color: var(--dw-inkMuted, #84909e);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 500;
+  height: 22px;
+  padding: 0 var(--dw-space03, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+}
+
+._pc_WorkshopBarView_div_0b25f49c_0.v-isolatedActive ._pc_WorkshopBarView_button_89ed4993_0 {
+  background: var(--dw-accentSoft, rgba(133, 174, 209, 0.14));
+  color: var(--dw-accent, #85aed1);
+  font-weight: 600;
+}

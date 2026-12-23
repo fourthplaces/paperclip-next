@@ -1,0 +1,185 @@
+target html
+
+import "./tokens.pc" as theme
+import "./kit-icons.pc" as icons
+
+public component AttentionOverlayView {
+  prop arrowX = 0px
+  prop arrowY = 0px
+  prop arrowAngleDeg: number = 0
+  prop authorColor = "#38bdf8"
+  prop arrowText = ""
+  prop haloX = 0px
+  prop haloY = 0px
+  prop haloW = 0px
+  prop haloH = 0px
+  prop haloAuthor = ""
+  prop haloLabel = ""
+  prop instanceText = ""
+
+  variant showEdgeArrow
+  variant showHalo
+  variant isGhost
+  variant hasMultipleInstances
+
+  signal centerClicked
+  signal cycleClicked
+  signal dismissClicked
+
+  render div root {
+    style {
+      position: fixed
+      inset: 0
+      pointerEvents: none
+      zIndex: 60
+    }
+
+    button edgeBtn(type: "button", data-testid: "attention-edge-arrow") {
+      style {
+        display: none
+        position: fixed
+        left: arrowX
+        top: arrowY
+        alignItems: center
+        gap: theme.space02
+        height: 28px
+        padding: { x: 10px, y: 0 }
+        radius: theme.radiusPill
+        border: { width: 1.5px, style: solid, color: authorColor }
+        background: theme.bgPill
+        color: theme.inkPrimary
+        font: { family: inherit, size: theme.textMicro, weight: 600 }
+        shadow: { x: 0, y: 8px, blur: 24px, color: theme.shadowPanel }
+        cursor: pointer
+        pointerEvents: auto
+      }
+      style variant showEdgeArrow {
+        display: inline-flex
+      }
+      style variant hover {
+        background: theme.bgPanel
+      }
+      on click -> centerClicked
+      span arrowGlyph(aria-hidden: "true") {
+        style {
+          display: inline-flex
+          alignItems: center
+          justifyContent: center
+          color: authorColor
+          transform: rotate(calc(arrowAngleDeg * 1deg))
+        }
+        icons.IconChevronRight(size: "xs")
+      }
+      span arrowLbl {
+        text arrowText
+      }
+    }
+
+    div haloBox(data-testid: "attention-canvas-beacon") {
+      style {
+        display: none
+        position: fixed
+        left: haloX
+        top: haloY
+        width: haloW
+        height: haloH
+        radius: theme.radiusMd
+        border: { width: 2px, style: solid, color: authorColor }
+        shadow: { x: 0, y: 0, blur: 16px, color: theme.accentSoft }
+        pointerEvents: none
+      }
+      style variant showHalo {
+        display: block
+      }
+      style variant isGhost {
+        border: { width: 2px, style: dashed, color: authorColor }
+      }
+
+      div pill(data-testid: "attention-caption-pill") {
+        style {
+          position: absolute
+          top: -32px
+          left: 0
+          display: inline-flex
+          alignItems: center
+          gap: theme.space02
+          height: 24px
+          padding: { x: theme.space03, y: 0 }
+          radius: theme.radiusPill
+          background: theme.bgPill
+          border: { width: 1px, style: solid, color: authorColor }
+          color: theme.inkPrimary
+          font: { size: theme.textMicro }
+          whiteSpace: nowrap
+          pointerEvents: auto
+        }
+
+        span dot {
+          style {
+            width: 6px
+            height: 6px
+            radius: theme.radiusPill
+            background: authorColor
+          }
+        }
+
+        span authorEl {
+          style {
+            font: { weight: 600 }
+          }
+          text haloAuthor
+        }
+
+        span labelEl {
+          style {
+            color: theme.inkMuted
+          }
+          text haloLabel
+        }
+
+        button nextInstBtn(type: "button", data-testid: "attention-next-instance-btn") {
+          style {
+            display: none
+            border: none
+            background: theme.bgWell
+            color: theme.inkPrimary
+            radius: theme.radiusXs
+            padding: { x: 5px, y: 1px }
+            font: { family: inherit, size: theme.textMicro }
+            cursor: pointer
+          }
+          style variant hasMultipleInstances {
+            display: inline-flex
+          }
+          style variant hover {
+            background: theme.bgWellHover
+          }
+          on click -> cycleClicked
+          text instanceText
+        }
+
+        button dismissBtn(type: "button", aria-label: "Dismiss pointer") {
+          style {
+            display: inline-flex
+            alignItems: center
+            justifyContent: center
+            width: 16px
+            height: 16px
+            radius: theme.radiusPill
+            border: none
+            background: transparent
+            color: theme.inkMuted
+            cursor: pointer
+            padding: 0
+          }
+          style variant hover {
+            background: theme.bgWellHover
+            color: theme.inkPrimary
+          }
+          on click -> dismissClicked
+          icons.IconClose(size: "xs")
+        }
+      }
+    }
+  }
+}

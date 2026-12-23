@@ -1,0 +1,90 @@
+{
+  "id": "custom/watercolor",
+  "label": "Watercolor Pigment Sim",
+  "description": "Portable GPU watercolor engine running identically on Apple Metal (MSL 2.4 + JSC), WebGPU, and WebGL2 with zero-Rust TargetSchema + defineGpuEngine().",
+  "runtime": "portable-gpu",
+  "mountable": true,
+  "embedModes": ["layer", "texture"],
+  "instanceLayout": [
+    { "name": "pos", "format": "f32x2" },
+    { "name": "radius", "format": "f32" },
+    { "name": "color", "format": "unorm8x4" },
+    { "name": "seed", "format": "u32" }
+  ],
+  "allowUnknownElements": false,
+  "elements": [
+    {
+      "tag": "Paper",
+      "description": "Root cold-press paper canvas with grain & wetness.",
+      "allowedArgs": ["grain", "wetness", "tint"],
+      "args": [
+        { "name": "tint", "label": "Paper Tint", "group": "Surface", "type": "color", "default": "#f5f0e6", "doc": "Cold-press paper tint color" },
+        { "name": "wetness", "label": "Wetness", "group": "Surface", "type": "number", "default": 0.72, "min": 0.1, "max": 1.0, "step": 0.01, "sweetRange": [0.55, 0.85], "doc": "Paper moisture controlling pigment diffusion speed" },
+        { "name": "grain", "label": "Grain", "group": "Surface", "type": "number", "default": 0.35, "min": 0.0, "max": 1.0, "step": 0.01, "doc": "Cold-press fiber tooth intensity" }
+      ],
+      "strictArgs": false
+    },
+    {
+      "tag": "Wash",
+      "description": "Soft pigment wash pool that blooms across wet paper.",
+      "allowedArgs": ["color", "x", "y", "radius", "opacity"],
+      "args": [
+        { "name": "color", "label": "Pigment", "group": "Pigment", "type": "color", "default": "#2a9d8f", "doc": "Pigment hue" },
+        { "name": "opacity", "label": "Opacity", "group": "Pigment", "type": "number", "default": 0.42, "min": 0.05, "max": 1.0, "step": 0.01, "doc": "Pigment concentration" },
+        { "name": "x", "label": "X", "prefix": "X", "group": "Placement", "rowGroup": "pos", "display": "box", "type": "number", "default": 0.5, "min": 0.0, "max": 1.0, "step": 0.01, "doc": "Normalized horizontal center" },
+        { "name": "y", "label": "Y", "prefix": "Y", "group": "Placement", "rowGroup": "pos", "display": "box", "type": "number", "default": 0.5, "min": 0.0, "max": 1.0, "step": 0.01, "doc": "Normalized vertical center" },
+        { "name": "radius", "label": "Radius", "group": "Placement", "type": "number", "default": 0.24, "min": 0.04, "max": 0.6, "step": 0.01, "doc": "Normalized bloom radius" }
+      ],
+      "strictArgs": false
+    },
+    {
+      "tag": "Wind",
+      "description": "Directional drift force guiding pigment edges.",
+      "allowedArgs": ["dx", "dy", "strength"],
+      "args": [
+        { "name": "dx", "label": "Drift X", "prefix": "dX", "group": "Drift", "rowGroup": "vec", "display": "box", "type": "number", "default": 0.1, "min": -1.0, "max": 1.0, "step": 0.01, "doc": "Horizontal drift vector" },
+        { "name": "dy", "label": "Drift Y", "prefix": "dY", "group": "Drift", "rowGroup": "vec", "display": "box", "type": "number", "default": -0.04, "min": -1.0, "max": 1.0, "step": 0.01, "doc": "Vertical drift vector" },
+        { "name": "strength", "label": "Strength", "group": "Drift", "type": "number", "default": 0.35, "min": 0.0, "max": 1.0, "step": 0.01, "doc": "Drift force multiplier" }
+      ],
+      "strictArgs": false
+    }
+  ],
+  "triggers": [
+    {
+      "kind": "signal",
+      "example": "\"signal:wet\"",
+      "description": "Activates when a live SignalBus driver crosses threshold."
+    }
+  ],
+  "pipeline": {
+    "supportsDoodleInput": true,
+    "supportsMotionArrows": true,
+    "supportsLayerSlicing": false,
+    "supportsPrivateDrafts": true,
+    "promptGuide": "Convert rough canvas strokes and loops into <Wash> blooms at matching normalized (x, y, radius) positions, and convert hand-drawn directional arrows into <Wind dx dy strength> drift forces.",
+    "styles": [
+      {
+        "id": "watercolor-lagoon",
+        "label": "Midnight Lagoon",
+        "description": "Deep cyan & coral pigment blooms on warm cold-press paper",
+        "recommended": true
+      },
+      {
+        "id": "watercolor-dawn",
+        "label": "Golden Dawn",
+        "description": "Amber, peach, and soft rose washes drifting on ivory paper"
+      },
+      {
+        "id": "watercolor-storm",
+        "label": "Stormy Ink",
+        "description": "High-wetness indigo & slate washes with strong diagonal wind"
+      }
+    ],
+    "stages": [
+      { "id": "read-doodle", "label": "Inspecting Canvas Doodle" },
+      { "id": "map-pigments", "label": "Mapping Washes & GPU Wind Vector", "hostCapability": "ai_json" },
+      { "id": "verify-draft", "label": "Verifying Custom Engine Schema Off-Screen", "hostCapability": "draft_staging", "private": true },
+      { "id": "publish", "label": "Publishing Live Portable-GPU Scene" }
+    ]
+  }
+}

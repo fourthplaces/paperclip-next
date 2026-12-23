@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/paperclip",
+    "crates/paperclip-html",
+    "crates/paperclip-mount",
+    "crates/paperclip-native",
+    "crates/paperclip-lsp",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip parses every decimal to the nearest f64, so golden values read back bit-for-bit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+paperclip = { path = "crates/paperclip" }
+paperclip-html = { path = "crates/paperclip-html" }
+paperclip-mount = { path = "crates/paperclip-mount" }
+paperclip-native = { path = "crates/paperclip-native" }
+paperclip-lsp = { path = "crates/paperclip-lsp" }

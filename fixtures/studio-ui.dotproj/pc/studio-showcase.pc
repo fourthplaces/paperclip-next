@@ -1,0 +1,1167 @@
+target html
+
+import "./tokens.pc" as theme
+import "./kit-icons.pc" as icons
+import "./primitives.pc" as ui
+import "./left-sidebar.pc" as sidebar
+import "./preview-hud.pc" as preview
+import "./right-panel.pc" as rightPanel
+import "./stage-chrome.pc" as chrome
+import "./modals.pc" as modals
+import "./board-home.pc" as gallery
+import "./chat-room.pc" as room
+import "./inspector-board.pc" as insp
+import "./desktop-chrome.pc" as desktop
+import "./inspector-panes.pc" as inspPanes
+
+/**
+ * Artboard 1: Left Sidebar — Layers & Components Tree
+ * @frame(x: 32, y: 32, width: 276, height: 396)
+ */
+public component LeftSidebarCanvas {
+  render div card {
+    style {
+      width: 276px
+      radius: 12px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.surface
+      color: theme.ink
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+      overflow: hidden
+    }
+    sidebar.SidebarTabBar {
+      insert tabs {
+        sidebar.SidebarTab(active: true) {
+          text "Layers"
+        }
+        sidebar.SidebarTab {
+          text "Components"
+          insert count {
+            ui.BadgePill {
+              text "33"
+            }
+          }
+        }
+      }
+    }
+    sidebar.ComponentDrillBar {
+      insert title {
+        text "GlowOrb · Component"
+      }
+      insert action {
+        ui.BadgePill(tone: "slot") {
+          text "+ Slot"
+        }
+      }
+    }
+    div treeBody {
+      style {
+        display: flex
+        flexDirection: column
+        gap: theme.space01
+        padding: { x: theme.space02, y: 6px }
+      }
+      sidebar.LayerRow(kind: "canvas", depth: 0, activeCanvas: true) {
+        insert icon {
+          text "◰"
+        }
+        text "Zero · Brilliant Nothing"
+        insert badge {
+          ui.BadgePill(tone: "active") {
+            text "Active"
+          }
+        }
+      }
+      sidebar.LayerRow(kind: "instance", depth: 1, selected: true) {
+        insert icon {
+          text "◇"
+        }
+        text "stillness_ripples"
+        insert badge {
+          ui.BadgePill(tone: "slot") {
+            text "1 slot"
+          }
+        }
+      }
+      sidebar.LayerRow(kind: "insert", depth: 2, emptySlot: true) {
+        insert icon {
+          text "↳"
+        }
+        text "children"
+        insert badge {
+          ui.BadgePill(tone: "slot") {
+            text "+ Fill"
+          }
+        }
+      }
+      sidebar.LayerRow(kind: "instance", depth: 1, drop: "inside") {
+        insert icon {
+          text "◇"
+        }
+        text "bindu_core"
+      }
+      sidebar.LayerRow(kind: "canvas", depth: 0) {
+        insert icon {
+          text "◰"
+        }
+        text "Resistance · The Figure-8"
+      }
+      sidebar.LayerRow(kind: "canvas", depth: 0) {
+        insert icon {
+          text "◰"
+        }
+        text "The Door · Neither Holding"
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 2: Right Panel — Inspector Tabs, Form Switcher & Transition
+ * @frame(x: 344, y: 32, width: 300, height: 396)
+ */
+public component RightPanelCanvas {
+  render div card {
+    style {
+      width: 300px
+      radius: 12px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.surface
+      color: theme.ink
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+      overflow: hidden
+    }
+    rightPanel.PanelTabsHead {
+      insert tabs {
+        rightPanel.PanelUnderlineTab(active: true) {
+          text "Design"
+        }
+        rightPanel.PanelUnderlineTab {
+          text "Chat"
+        }
+      }
+      insert actions {
+        ui.BadgePill(tone: "active") {
+          text "Live"
+        }
+      }
+    }
+    rightPanel.ScopeSubhead {
+      ui.BadgePill(tone: "component") {
+        text "GlowOrb"
+      }
+      span scopeLabel {
+        style {
+          font: { size: theme.textXs }
+          color: theme.muted
+        }
+        text "Selected Component"
+      }
+    }
+    div formBlock {
+      style {
+        padding: { x: 14px, y: theme.space04 }
+        borderBottom: { width: 1px, style: solid, color: theme.border }
+        display: flex
+        flexDirection: column
+        gap: theme.space03
+      }
+      div formHead {
+        style {
+          display: flex
+          alignItems: center
+          justifyContent: space-between
+        }
+        span formTitle {
+          style {
+            font: { size: theme.text2xs, weight: 600, letterSpacing: 0.05em }
+            textTransform: uppercase
+            color: theme.muted
+          }
+          text "Form"
+        }
+        ui.BadgePill {
+          text "3 states"
+        }
+      }
+      rightPanel.SegmentedPillGroup {
+        rightPanel.SegmentedPillBtn(active: true) {
+          text "Perched"
+        }
+        rightPanel.SegmentedPillBtn {
+          text "Gliding"
+        }
+        rightPanel.SegmentedPillBtn {
+          text "Lifting"
+        }
+      }
+    }
+    ui.SidebarSectionPanel {
+      insert chevron {
+        text "▾"
+      }
+      insert title {
+        text "Transition"
+      }
+      insert summary {
+        text "Spring · 0.42s"
+      }
+      div transPreview {
+        style {
+          padding: { top: theme.space02, right: 10px, bottom: theme.space02, left: 10px }
+          display: flex
+          flexDirection: column
+          gap: theme.space03
+        }
+        rightPanel.SegmentedPillGroup {
+          rightPanel.SegmentedPillBtn(active: true) {
+            text "Spring"
+          }
+          rightPanel.SegmentedPillBtn {
+            text "Ease"
+          }
+          rightPanel.SegmentedPillBtn {
+            text "Instant"
+          }
+        }
+      }
+    }
+    ui.SidebarSectionPanel(collapsed: true, inherited: true) {
+      insert chevron {
+        text "▸"
+      }
+      insert title {
+        text "Variants"
+      }
+      insert summary {
+        text "Inherit Base"
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 3: Stage Chrome — Toolbar, Pipeline Strip & Preview HUD
+ * @frame(x: 680, y: 32, width: 472, height: 224)
+ */
+public component StageChromeCanvas {
+  render div card {
+    style {
+      width: 472px
+      padding: 18px
+      radius: 12px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.surface
+      color: theme.ink
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+      display: flex
+      flexDirection: column
+      alignItems: flex-start
+      gap: theme.space05
+    }
+    div chromeHeader {
+      style {
+        width: 100%
+        display: flex
+        alignItems: center
+        justifyContent: space-between
+        gap: theme.space03
+      }
+      span sectionTitle {
+        style {
+          font: { size: theme.text2xs, weight: 600, letterSpacing: 0.06em }
+          textTransform: uppercase
+          color: theme.faint
+        }
+        text "Stage Chrome · Modes, Lint & Presence"
+      }
+      div chromeRight {
+        style {
+          display: inline-flex
+          alignItems: center
+          gap: theme.space02
+        }
+        room.GlobalModePill {
+          text "Light"
+        }
+        room.DiagnosticsBadge(clean: true) {
+          text "0 issues"
+        }
+        room.PresenceCluster {
+          room.PresenceAvatar(self: true) {
+            text "You"
+          }
+          room.PresenceAvatar(agent: true, following: true) {
+            text "AG"
+          }
+        }
+      }
+    }
+    chrome.PipelinePillBar {
+      chrome.PipelineStageBtn {
+        text "Doodle"
+      }
+      chrome.PipelineStageBtn {
+        text "Study"
+      }
+      chrome.PipelineStageBtn {
+        text "Layers · 4"
+      }
+      chrome.PipelineStageBtn(active: true) {
+        text "Canvas"
+      }
+    }
+    chrome.StageToolbarPill {
+      chrome.StageToolBtn(active: true) {
+        text "▶"
+      }
+      chrome.StageToolBtn {
+        text "↺"
+      }
+      chrome.StageToolSep
+      chrome.StageToolBtn {
+        icons.IconComment(size: "sm")
+      }
+      chrome.StageToolBtn {
+        icons.IconPencil(size: "sm")
+      }
+      chrome.StageToolSep
+      chrome.StageToolBtn(compact: true) {
+        text "−"
+      }
+      chrome.StageToolBtn(compact: true) {
+        text "+"
+      }
+      chrome.StageToolSep
+      preview.PreviewLaunchBtn {
+        text "Preview"
+      }
+    }
+    div previewRow {
+      style {
+        display: flex
+        alignItems: center
+        gap: theme.space03
+        flexWrap: wrap
+      }
+      preview.PreviewCanvasTrigger {
+        insert index {
+          ui.BadgePill {
+            text "2/6"
+          }
+        }
+        insert label {
+          text "Resistance · The Figure-8"
+        }
+      }
+      preview.PreviewViewportGroup
+      preview.PreviewExitBtn {
+        text "Edit · Esc"
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 4: Tokens & Context Menu Primitives
+ * @frame(x: 680, y: 280, width: 472, height: 148)
+ */
+public component PrimitivesCanvas {
+  render div card {
+    style {
+      width: 472px
+      padding: theme.space05
+      radius: 12px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.surface
+      color: theme.ink
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+      display: flex
+      gap: theme.space05
+      alignItems: flex-start
+    }
+    div menuBox {
+      style {
+        width: 212px
+        padding: 5px
+        radius: 10px
+        border: { width: 1px, style: solid, color: theme.borderStrong }
+        background: theme.glass
+        display: flex
+        flexDirection: column
+        gap: theme.space01
+      }
+      ui.MenuHeading {
+        text "Layer Actions"
+      }
+      ui.MenuRow {
+        text "Create Component"
+        insert meta {
+          ui.BadgePill {
+            text "⌥⌘K"
+          }
+        }
+      }
+      ui.MenuRow {
+        text "Convert to Slot"
+      }
+      ui.MenuDivider
+      ui.MenuRow(danger: true) {
+        text "Delete Layer"
+      }
+    }
+    div tokenColumn {
+      style {
+        flex: 1
+        display: flex
+        flexDirection: column
+        gap: 10px
+      }
+      span tokLabel {
+        style {
+          font: { size: theme.text2xs, weight: 600, letterSpacing: 0.06em }
+          textTransform: uppercase
+          color: theme.faint
+        }
+        text "Tokens · tokens.pc"
+      }
+      div swatchWrap {
+        style {
+          display: flex
+          gap: 6px
+          flexWrap: wrap
+        }
+        ui.BadgePill(tone: "component") {
+          text "componentInk"
+        }
+        ui.BadgePill(tone: "slot") {
+          text "slotBlue"
+        }
+        ui.BadgePill(tone: "active") {
+          text "canvasGreen"
+        }
+        ui.BadgePill {
+          text "monochrome Geist"
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 5: Home Gallery — Workspace Header, Filter Pills & Project Cards
+ * @frame(x: 32, y: 460, width: 612, height: 320)
+ */
+public component HomeGalleryCanvas {
+  render div card {
+    style {
+      width: 612px
+      padding: 20px
+      radius: 12px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.surface
+      color: theme.ink
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+      display: flex
+      flexDirection: column
+      gap: theme.space05
+    }
+    div topBar {
+      style {
+        display: flex
+        alignItems: center
+        justifyContent: space-between
+        gap: theme.space04
+        padding: { bottom: theme.space04 }
+        borderBottom: { width: 1px, style: solid, color: theme.border }
+      }
+      span brand {
+        style {
+          font: { size: theme.textTitle, weight: 600, letterSpacing: -0.02em }
+          color: theme.ink
+        }
+        text "Dotwork · Workspace Gallery"
+      }
+      div topActions {
+        style {
+          display: inline-flex
+          alignItems: center
+          gap: theme.space03
+        }
+        gallery.FilterPillGroup {
+          gallery.FilterPillBtn(active: true) {
+            text "All"
+          }
+          gallery.FilterPillBtn {
+            text "Boards"
+          }
+          gallery.FilterPillBtn {
+            text "HTML"
+          }
+          gallery.FilterPillBtn {
+            text "Skins"
+          }
+        }
+        modals.PillButton(tone: "primary") {
+          text "+ New"
+        }
+      }
+    }
+    div cardsRow {
+      style {
+        display: grid
+        gridTemplateColumns: 1fr 1fr
+        gap: 14px
+      }
+      gallery.ProjectCard {
+        insert badge {
+          ui.BadgePill(tone: "active") {
+            text "HTML"
+          }
+        }
+        insert title {
+          text "Dotwork Studio UI"
+        }
+        insert subtitle {
+          text "Self-hosted Paperclip design system"
+        }
+        insert tags {
+          ui.BadgePill(tone: "component") {
+            text "8 artboards"
+          }
+          ui.BadgePill(tone: "slot") {
+            text "pc-react"
+          }
+        }
+      }
+      gallery.ProjectCard(opening: true) {
+        insert badge {
+          ui.BadgePill(tone: "component") {
+            text "WGSL"
+          }
+        }
+        insert title {
+          text "Currents · Shader Skin"
+        }
+        insert subtitle {
+          text "Write-once WebGPU / Metal shader"
+        }
+        insert tags {
+          ui.BadgePill {
+            text "60 fps"
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 6: Modals, Shortcuts, Pill Buttons & Palette Tiles
+ * @frame(x: 680, y: 460, width: 472, height: 320)
+ */
+public component ModalDialogCanvas {
+  render div wrap {
+    style {
+      width: 472px
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+    }
+    modals.ModalCard {
+      insert title {
+        text "Keyboard Shortcuts & Actions"
+      }
+      insert closeAction {
+        modals.PillButton {
+          text "Close"
+        }
+      }
+      modals.ShortcutRow {
+        insert label {
+          text "Interactive Preview Mode"
+        }
+        insert shortcut {
+          text "⌘P"
+        }
+      }
+      modals.ShortcutRow {
+        insert label {
+          text "Create Component"
+        }
+        insert when {
+          text "Canvas"
+        }
+        insert shortcut {
+          text "⌥⌘K"
+        }
+      }
+      modals.ShortcutRow(contextual: true) {
+        insert label {
+          text "Zoom to Fit"
+        }
+        insert shortcut {
+          text "⌘0"
+        }
+      }
+      div actionBar {
+        style {
+          display: flex
+          alignItems: center
+          justifyContent: space-between
+          gap: 10px
+          padding: { top: theme.space03 }
+          borderTop: { width: 1px, style: solid, color: theme.border }
+        }
+        div circleBtns {
+          style {
+            display: inline-flex
+            alignItems: center
+            gap: theme.space03
+          }
+          modals.IconCircleBtn(size: "sm") {
+            text "⌘"
+          }
+          modals.IconCircleBtn(size: "sm", active: true) {
+            text "▶"
+          }
+          modals.IconCircleBtn(size: "sm", tone: "ivory") {
+            text "+"
+          }
+        }
+        div pillBtns {
+          style {
+            display: inline-flex
+            alignItems: center
+            gap: 6px
+          }
+          modals.PillButton {
+            text "Cancel"
+          }
+          modals.PillButton(tone: "primary") {
+            text "Apply"
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 7: Multiplayer Room Chat & Anchored Comment Pins (`chat-room.pc`)
+ * @frame(x: 32, y: 864, width: 488, height: 520)
+ */
+public component ChatRoomCanvas {
+  render div card {
+    style {
+      width: 488px
+      padding: theme.space07
+      radius: 12px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.surface
+      color: theme.ink
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+      display: flex
+      flexDirection: column
+      gap: theme.space05
+    }
+    div topRow {
+      style {
+        display: flex
+        alignItems: center
+        justifyContent: space-between
+        gap: theme.space03
+      }
+      span heading {
+        style {
+          font: { size: theme.text2xs, weight: 600, letterSpacing: 0.06em }
+          textTransform: uppercase
+          color: theme.faint
+        }
+        text "Room Threads & Pins · IBM Carbon Spacing"
+      }
+      ui.BadgePill(tone: "active") {
+        text "LiveView"
+      }
+    }
+    room.RoomThreadBar {
+      insert status {
+        text "Claimed by mcp:antigravity"
+      }
+      insert actions {
+        room.RoomActionBtn(accent: true) {
+          text "Resolve"
+        }
+      }
+    }
+    div threadBody {
+      style {
+        display: flex
+        flexDirection: column
+        gap: theme.space06
+      }
+      room.ChatUserBubble {
+        text "Make the gallery cards pop a bit more when hovered."
+        insert meta {
+          ui.BadgePill {
+            text "Pin #1 · HomeGallery"
+          }
+        }
+      }
+      room.ChatAgentBubble {
+        insert steps {
+          ui.BadgePill(tone: "component") {
+            text "Antigravity · dotwork_pc_mutate"
+          }
+        }
+        text "Applied IBM Carbon spacing tokens (space03–space06), widened the chat bubbles for comfortable reading, and opened up the footer rhythm."
+        insert replies {
+          div quickRow {
+            style {
+              display: flex
+              gap: theme.space03
+              flexWrap: wrap
+              padding: { top: theme.space02 }
+            }
+            room.QuickReplyChip {
+              text "Resolve pin"
+            }
+            room.QuickReplyChip {
+              text "Stage 2 variants"
+            }
+          }
+        }
+      }
+    }
+    div pinRow {
+      style {
+        display: flex
+        alignItems: center
+        justifyContent: space-between
+        gap: theme.space04
+        padding: { top: theme.space05 }
+        borderTop: { width: 1px, style: solid, color: theme.border }
+      }
+      div markers {
+        style {
+          display: inline-flex
+          alignItems: center
+          gap: theme.space03
+        }
+        room.CanvasPinMarker {
+          text "1"
+        }
+        room.CanvasPinMarker(claimed: true) {
+          text "2"
+        }
+        room.CanvasPinMarker(active: true) {
+          text "3"
+        }
+        room.CanvasPinMarker(orphaned: true) {
+          text "4"
+        }
+      }
+      span legend {
+        style {
+          font: { size: theme.textXs }
+          color: theme.muted
+        }
+        text "Open · Claimed · Active · Orphaned"
+      }
+    }
+    div composerRow {
+      style {
+        display: flex
+        flexDirection: column
+        gap: theme.space06
+        padding: { top: theme.space04, left: theme.space03 }
+      }
+      room.CanvasPinComposer {
+        insert header {
+          text "Pin on StageChromeCanvas · focused"
+        }
+        insert body {
+          div draftInput {
+            style {
+              padding: { x: theme.space04, y: theme.space03 }
+              radius: theme.radiusMd
+              border: { width: 1.5px, style: solid, color: theme.slotBlue }
+              background: theme.bg
+              color: theme.ink
+              font: { size: theme.textXs }
+            }
+            text "Make this bubble point to the target|"
+          }
+        }
+        insert footer {
+          span hint {
+            style {
+              font: { size: theme.text2xs }
+              color: theme.faint
+            }
+            text "Auto-focused · Enter to pin"
+          }
+          modals.PillButton(tone: "primary") {
+            text "Pin"
+          }
+        }
+      }
+      room.CanvasPinComposer(responded: true) {
+        insert header {
+          text "Pin #2 · Agent responded"
+        }
+        insert body {
+          div threadStack {
+            style {
+              display: flex
+              flexDirection: column
+              gap: theme.space03
+            }
+            div userNote {
+              style {
+                font: { size: theme.textXs, weight: 500 }
+                color: theme.ink
+                lineHeight: 1.45
+              }
+              text "More spacing here and show an agent reply."
+            }
+            room.CanvasPinReply {
+              insert author {
+                text "Antigravity"
+              }
+              insert status {
+                text "Applied live"
+              }
+              text "Opened spacing to `theme.space06` and added the pointer tail pointing right at your target."
+            }
+          }
+        }
+        insert footer {
+          room.RoomActionBtn {
+            text "Reply"
+          }
+          room.RoomActionBtn(accent: true) {
+            text "Resolve"
+          }
+        }
+      }
+      room.QueuedMessageTray {
+        insert heading {
+          text "Queued (2) · auto-coalesces on finish"
+        }
+        room.QueuedMessageCard {
+          text "Also warm up the border contrast slightly."
+          insert actions {
+            room.RoomActionBtn(accent: true) {
+              text "Send now"
+            }
+            room.RoomActionBtn {
+              text "Edit"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 8: Inspector Controls, Board Nodes & Live Activity (`inspector-board.pc`)
+ * @frame(x: 544, y: 864, width: 608, height: 520)
+ */
+public component InspectorBoardCanvas {
+  render div card {
+    style {
+      width: 608px
+      padding: theme.space07
+      radius: 12px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.surface
+      color: theme.ink
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+      display: flex
+      flexDirection: column
+      gap: theme.space06
+    }
+    div topRow {
+      style {
+        display: flex
+        alignItems: center
+        justifyContent: space-between
+        gap: theme.space03
+      }
+      span heading {
+        style {
+          font: { size: theme.text2xs, weight: 600, letterSpacing: 0.06em }
+          textTransform: uppercase
+          color: theme.faint
+        }
+        text "Inspector Dials, Board Nodes & Live Activity"
+      }
+      ui.BadgePill(tone: "component") {
+        text "IBM 2× Grid"
+      }
+    }
+    div twoCol {
+      style {
+        display: grid
+        gridTemplateColumns: "1fr 1fr"
+        gap: theme.space05
+      }
+      div dialsCol {
+        style {
+          display: flex
+          flexDirection: column
+          gap: theme.space04
+        }
+        insp.InspectorControlRow(overridden: true) {
+          insert label {
+            text "Spring Damping"
+          }
+          insert value {
+            text "0.64"
+          }
+          insert control {
+            insp.InspectorSliderBar
+          }
+        }
+        insp.InspectorControlRow(tokenized: true) {
+          insert label {
+            text "Card Padding"
+          }
+          insert value {
+            text "theme.space06"
+          }
+          insert control {
+            div swatchRow {
+              style {
+                display: flex
+                gap: theme.space02
+                flexWrap: wrap
+              }
+              insp.InspectorSwatchChip(active: true) {
+                text "space05 · 16px"
+              }
+              insp.InspectorSwatchChip {
+                text "space06 · 24px"
+              }
+            }
+          }
+        }
+      }
+      div boardCol {
+        style {
+          display: flex
+          flexDirection: column
+          gap: theme.space04
+        }
+        insp.BoardNodeCard(active: true) {
+          insert title {
+            text "Dotwork Studio UI"
+          }
+          insert badge {
+            ui.BadgePill(tone: "active") {
+              text "5.2 ms"
+            }
+          }
+          insert subtitle {
+            text "11 .pc files · 8 artboards · 0 diagnostics"
+          }
+          insert footer {
+            text "HTML Shadow DOM · pc-react"
+          }
+        }
+        insp.BoardNodeCard {
+          insert title {
+            text "Currents · Shader Skin"
+          }
+          insert badge {
+            ui.BadgePill {
+              text "WGSL"
+            }
+          }
+          insert subtitle {
+            text "Write-once WebGPU / Metal shader"
+          }
+          insert footer {
+            text "60 fps · Swift 6 FFI ready"
+          }
+        }
+      }
+    }
+    div activityList {
+      style {
+        display: flex
+        flexDirection: column
+        gap: theme.space02
+        padding: { top: theme.space04 }
+        borderTop: { width: 1px, style: solid, color: theme.border }
+      }
+      insp.ActivityRow(agent: true) {
+        insert actor {
+          ui.BadgePill(tone: "active") {
+            text "AG"
+          }
+        }
+        text "Upgraded all 8 artboards to IBM Carbon spacing (0 lints)"
+        insert time {
+          text "just now"
+        }
+      }
+      insp.ActivityRow {
+        insert actor {
+          ui.BadgePill {
+            text "You"
+          }
+        }
+        text "Resolved 3 live canvas comment pins on ChatRoomCanvas"
+        insert time {
+          text "2m ago"
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 9: Desktop Window Chrome — Tab Bar, Document Tabs, Mode Switcher & Export (`desktop-chrome.pc`)
+ * @frame(x: 1184, y: 864, width: 540, height: 340)
+ */
+public component DesktopChromeCanvas {
+  render div card {
+    style {
+      width: 540px
+      padding: theme.space06
+      radius: 12px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.surface
+      color: theme.ink
+      font: { family: "Inter, -apple-system, sans-serif", size: theme.textSm }
+      display: flex
+      flexDirection: column
+      gap: theme.space05
+    }
+    div topRow {
+      style {
+        display: flex
+        alignItems: center
+        justifyContent: space-between
+        gap: theme.space03
+      }
+      span heading {
+        style {
+          font: { size: theme.text2xs, weight: 600, letterSpacing: 0.06em }
+          textTransform: uppercase
+          color: theme.faint
+        }
+        text "Desktop Window Chrome · Tabs & Mode Bar"
+      }
+      ui.BadgePill(tone: "active") {
+        text "desktop-chrome.pc"
+      }
+    }
+    div tabBarShell {
+      style {
+        radius: 10px
+        overflow: hidden
+        border: { width: 1px, style: solid, color: theme.borderStrong }
+      }
+      desktop.DesktopTabBar {
+        desktop.DesktopTab(active: true) {
+          text "studio-ui.dotproj"
+        }
+        desktop.DesktopTab(dirty: true) {
+          text "Landing Hero ·"
+        }
+        desktop.DesktopTab {
+          text "Currents Skin"
+        }
+      }
+    }
+    div chromeControlsRow {
+      style {
+        display: flex
+        alignItems: center
+        justifyContent: space-between
+        gap: theme.space04
+      }
+      chrome.StageModeSegmented {
+        chrome.StageModeBtn(active: true) {
+          text "Design"
+        }
+        chrome.StageModeBtn {
+          text "Preview"
+        }
+      }
+      div actionRow {
+        style {
+          display: inline-flex
+          alignItems: center
+          gap: theme.space02
+        }
+        desktop.DesktopActionBtn {
+          text "File → Export… ⇧⌘E"
+        }
+      }
+    }
+    desktop.ExportPopoverCard {
+      div exportChips {
+        style {
+          display: flex
+          flexWrap: wrap
+          gap: theme.space02
+        }
+        desktop.ExportFormatChip(active: true) {
+          text ".dotwork"
+        }
+        desktop.ExportFormatChip {
+          text "Portable HTML"
+        }
+        desktop.ExportFormatChip {
+          text "MOV / MP4"
+        }
+        desktop.ExportFormatChip {
+          text "PNG / SVG"
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Artboard 10: Right-Panel Lego Control Kit (`inspector-panes.pc`)
+ * @frame(x: 32, y: 1480, width: 320, height: 840)
+ */
+public component InspectorLegoKitShowcase {
+  render div wrap {
+    inspPanes.InspectorLegoKitCanvas
+  }
+}
+
+/**
+ * Artboard 11: Brushwork / Particle Properties Pane (`inspector-panes.pc`)
+ * @frame(x: 400, y: 1480, width: 304, height: 840)
+ */
+public component BrushworkPropertiesShowcase {
+  render div wrap {
+    inspPanes.BrushworkPropertiesCanvas
+  }
+}
+
+/**
+ * Artboard 12: Shader / Render-Module Properties Pane (`inspector-panes.pc`)
+ * @frame(x: 752, y: 1480, width: 304, height: 840)
+ */
+public component RenderModulePropertiesShowcase {
+  render div wrap {
+    inspPanes.RenderModulePropertiesCanvas
+  }
+}
+
+/**
+ * Artboard 13: HTML / Paperclip Properties Pane (`inspector-panes.pc`)
+ * @frame(x: 1104, y: 1480, width: 304, height: 840)
+ */
+public component HtmlPropertiesShowcase {
+  render div wrap {
+    inspPanes.HtmlPropertiesCanvas
+  }
+}

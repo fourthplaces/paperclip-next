@@ -1,0 +1,13 @@
+{
+  "name": "@dotwork/pc-dom",
+  "private": true,
+  "version": "0.2.0",
+  "description": "Zero-React, zero-dependency Direct-DOM runtime for Paperclip (`pc-dom` + `rail-mounts`).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "tsx --test test/*.test.ts"
+  }
+}

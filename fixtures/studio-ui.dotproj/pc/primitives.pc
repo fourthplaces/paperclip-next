@@ -1,0 +1,394 @@
+target html
+
+import "./tokens.pc" as theme
+
+/**
+ * Shared monochrome Geist + semantic primitives for Dotwork Studio UI.
+ * Compiled via `pc-react` into `primitives.pc.tsx` + hash-scoped `primitives.pc.css`.
+ */
+public component BadgePill {
+  variant tone = neutral | slot | active | component
+
+  render span root {
+    style {
+      display: inline-flex
+      alignItems: center
+      gap: theme.space02
+      padding: { x: 7px, y: 2px }
+      radius: theme.radiusSm
+      font: { size: theme.text2xs, weight: 500 }
+      background: theme.tintHover
+      color: theme.muted
+      flexShrink: 0
+      lineHeight: 1.3
+    }
+    style variant slot {
+      color: theme.accent
+      background: theme.accentSoft
+    }
+    style variant active {
+      color: theme.accent
+      background: theme.accentSoft
+    }
+    style variant component {
+      color: theme.prop
+      background: theme.propSoft
+    }
+
+    slot children {
+      text "1 slot"
+    }
+  }
+}
+
+public component PopoverSurface {
+  variant placement = absolute | fixed | centered
+
+  render div root {
+    style {
+      position: absolute
+      top: calc(100% + 6px)
+      right: 0
+      width: 224px
+      padding: theme.space03
+      radius: theme.radiusMd
+      border: { width: 1px, style: solid, color: theme.borderStrong }
+      background: theme.bgSidecar
+      shadow: { x: 0, y: 14px, blur: 36px, color: theme.shadowOverlay }
+      zIndex: 60
+      display: flex
+      flexDirection: column
+      gap: theme.space02
+    }
+    style variant fixed {
+      position: fixed
+      top: auto
+      right: auto
+      zIndex: 120
+    }
+    style variant centered {
+      top: calc(100% + 8px)
+      left: 50%
+      right: auto
+      width: auto
+      minWidth: 220px
+      maxWidth: 300px
+      maxHeight: 300px
+      overflowY: auto
+      transform: { x: -50%, y: 0 }
+    }
+
+    slot children {
+      text "Menu"
+    }
+  }
+}
+
+public component MenuRow {
+  variant active
+  variant danger
+  variant hovered trigger { hover }
+
+  render button root(type: "button") {
+    style {
+      width: 100%
+      display: flex
+      alignItems: center
+      gap: theme.space03
+      padding: { x: theme.space04, y: theme.space03 }
+      border: none
+      radius: 6px
+      background: transparent
+      color: theme.prose
+      font: { family: inherit, size: theme.textSm, weight: 450 }
+      textAlign: left
+      cursor: pointer
+      transition: background 90ms ease, color 90ms ease
+    }
+    style variant hovered {
+      background: theme.tintHover
+      color: theme.ink
+    }
+    style variant active {
+      background: theme.accentSoft
+      color: theme.accent
+    }
+    style variant danger {
+      color: theme.dangerInk
+    }
+    style variant danger + hovered {
+      background: theme.dangerBg
+      color: theme.dangerInk
+    }
+
+    slot icon
+    span label {
+      style {
+        flex: 1
+        minWidth: 0
+        overflow: hidden
+        textOverflow: ellipsis
+        whiteSpace: nowrap
+      }
+      slot children {
+        text "Create Component"
+      }
+    }
+    slot meta
+  }
+}
+
+public component MenuDivider {
+  render div root {
+    style {
+      height: 1px
+      margin: { x: 6px, y: theme.space02 }
+      background: theme.border
+    }
+  }
+}
+
+public component MenuHeading {
+  render div root {
+    style {
+      padding: { top: 3px, right: theme.space03, bottom: theme.space01, left: theme.space03 }
+      font: { size: theme.text2xs, weight: 560, letterSpacing: 0.04em }
+      textTransform: uppercase
+      color: theme.faint
+    }
+    slot children {
+      text "Insert Component"
+    }
+  }
+}
+
+style sidebarRail {
+  position: relative
+  width: 280px
+  height: 100%
+  flexShrink: 0
+  zIndex: 20
+  radius: 14px
+  background: theme.bgPanel
+  border: { width: 1px, style: solid, color: theme.border }
+  shadow: { x: 0, y: 10px, blur: 28px, color: theme.shadowPanel }
+  pointerEvents: auto
+}
+
+/**
+ * Generic panel shell reused across the entire Studio UI:
+ * Left/Right full-height solid floating sidebars (`14px` inset, `14px` radius), docked popovers, bottom drawers, and inline panels.
+ * @aka("panel", "floating panel", "sidebar", "left sidebar", "right sidebar", "drawer", "panel shell")
+ */
+public component Panel {
+  variant placement = inline | left | right | popover | drawer
+
+  render aside root {
+    style {
+      display: flex
+      flexDirection: column
+      background: theme.bgPanel
+      border: { width: 1px, style: solid, color: theme.border }
+      radius: 14px
+      color: theme.ink
+      font: { family: theme.fontSans, size: theme.textSm }
+      overflow: hidden
+    }
+    style variant theme.light {
+      border: { width: 1px, style: solid, color: theme.border }
+      shadow: { x: 0, y: 8px, blur: 24px, color: theme.shadowPanel }
+    }
+    style variant left extends sidebarRail {
+      width: 256px
+    }
+    style variant right extends sidebarRail {
+      width: 280px
+    }
+    style variant popover {
+      position: fixed
+      width: 260px
+      zIndex: 24
+      radius: 12px
+      background: theme.panelGlass
+    }
+    style variant drawer {
+      position: fixed
+      zIndex: 20
+      radius: 12px
+      background: theme.panelGlass
+    }
+
+    slot children
+  }
+}
+
+/**
+ * Subtle inner-edge drag handle for resizing Left/Right Studio sidebars.
+ * @aka("resize handle", "sidebar divider", "panel resizer")
+ */
+public component PanelResizeHandle {
+  variant edge = left | right
+  variant active
+  variant hovered trigger { hover }
+
+  render div root {
+    style {
+      position: absolute
+      top: 10px
+      bottom: 10px
+      width: 8px
+      zIndex: 35
+      cursor: col-resize
+      touchAction: none
+      display: flex
+      alignItems: center
+      justifyContent: center
+      pointerEvents: auto
+      userSelect: none
+    }
+    style variant left {
+      left: 0
+    }
+    style variant right {
+      right: 0
+    }
+
+    div indicator {
+      style {
+        width: 2px
+        height: 100%
+        radius: 999px
+        background: transparent
+        transition: background 120ms ease
+      }
+      style variant hovered {
+        background: theme.accentBorder
+      }
+      style variant active {
+        background: theme.accent
+      }
+    }
+  }
+}
+
+/**
+ * Unified collapsible sidebar section panel used consistently across Left (`Pages`, `Layers`,
+ * `Components`) and Right (`Properties`, `Style`, `Attributes`, `Transition`, `Used by`) sidebars.
+ * @aka("sidebar panel", "collapsible panel", "section panel", "pages panel", "layers panel", "components panel")
+ */
+public component SidebarSectionPanel {
+  variant collapsed
+  variant fill
+  variant flush
+  variant inherited
+  variant headHovered trigger { ":hover" }
+
+  render section root {
+    style {
+      display: flex
+      flexDirection: column
+      minHeight: 0
+      flexShrink: 0
+      borderBottom: { width: 1px, style: solid, color: theme.border }
+    }
+    style variant fill {
+      flex: "1 1 0"
+    }
+    style variant fill + collapsed {
+      flex: "0 0 auto"
+    }
+
+    div header {
+      style {
+        display: flex
+        alignItems: center
+        gap: theme.space02
+        minHeight: 38px
+        padding: { top: 8px, right: 10px, bottom: 4px, left: 12px }
+        userSelect: none
+        flexShrink: 0
+      }
+
+      button toggleBtn(type: "button") {
+        style {
+          display: inline-flex
+          alignItems: center
+          gap: 6px
+          minWidth: 0
+          padding: 0
+          border: none
+          background: transparent
+          color: theme.muted
+          font: { family: inherit, size: theme.textCaption, weight: 600, letterSpacing: -0.01em }
+          cursor: pointer
+          transition: color 110ms ease
+        }
+        style variant headHovered {
+          color: theme.ink
+        }
+
+        slot chevron
+        span title {
+          style {
+            overflow: hidden
+            textOverflow: ellipsis
+            whiteSpace: nowrap
+          }
+          slot title {
+            text "Section"
+          }
+        }
+        slot count
+      }
+
+      div headerRight {
+        style {
+          display: inline-flex
+          alignItems: center
+          gap: 2px
+          marginLeft: auto
+          minWidth: 0
+          flexShrink: 0
+        }
+        span summaryText {
+          style {
+            font: { size: theme.textSmall }
+            color: theme.muted
+            overflow: hidden
+            textOverflow: ellipsis
+            whiteSpace: nowrap
+            maxWidth: 120px
+          }
+          style variant inherited {
+            color: theme.faint
+          }
+          slot summary
+        }
+        slot actions
+      }
+    }
+
+    div body {
+      style {
+        display: flex
+        flexDirection: column
+        gap: 2px
+        minHeight: 0
+        overflowY: auto
+        overflowX: hidden
+        padding: { top: 2px, right: 8px, bottom: 10px, left: 8px }
+      }
+      style variant flush {
+        gap: 0
+        padding: { top: 2px, right: 0, bottom: 8px, left: 0 }
+      }
+      style variant fill {
+        flex: "1 1 0"
+      }
+      style variant collapsed {
+        display: none
+      }
+      slot children
+    }
+  }
+}

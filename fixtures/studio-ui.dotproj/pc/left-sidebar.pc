@@ -1,0 +1,644 @@
+target html
+
+import "./tokens.pc" as theme
+
+/**
+ * Framer-grade Left Sidebar (`Layers | Components | Slots`) authored in 100% Paperclip.
+ * Compiled via `pc-react` into `left-sidebar.pc.tsx` + hash-scoped `left-sidebar.pc.css`.
+ */
+public component SidebarTabBar {
+  render div root {
+    style {
+      display: flex
+      alignItems: center
+      justifyContent: space-between
+      gap: theme.space03
+      padding: { top: theme.space03, right: theme.space04, bottom: theme.space03, left: theme.space04 }
+      borderBottom: { width: 1px, style: solid, color: theme.border }
+    }
+
+    div tabs {
+      style {
+        display: inline-flex
+        alignItems: center
+        gap: theme.space02
+        padding: theme.space02
+        radius: 8px
+        background: theme.tintSubtle
+      }
+      slot tabs {
+        SidebarTab(active: true) {
+          text "Layers"
+        }
+        SidebarTab {
+          text "Components"
+        }
+      }
+    }
+
+    slot actions
+  }
+}
+
+public component SidebarTab {
+  variant active
+  variant hovered trigger { hover }
+
+  render button root(type: "button") {
+    style {
+      display: inline-flex
+      alignItems: center
+      gap: theme.space02
+      height: 26px
+      padding: { x: theme.space04, y: 0 }
+      radius: theme.radiusSm
+      border: none
+      background: transparent
+      color: theme.muted
+      font: { family: inherit, size: theme.textSmall, weight: 500 }
+      cursor: pointer
+      transition: background 110ms ease, color 110ms ease
+    }
+    style variant hovered {
+      color: theme.ink
+    }
+    style variant active {
+      background: theme.tintActive
+      color: theme.ink
+      font: { weight: 550 }
+    }
+
+    slot children {
+      text "Layers"
+    }
+    slot count
+  }
+}
+
+public component ComponentDrillBar {
+  render div root {
+    style {
+      display: flex
+      alignItems: center
+      gap: theme.space03
+      padding: { x: theme.space04, y: theme.space03 }
+      margin: { top: theme.space03, right: theme.space03, bottom: theme.space02, left: theme.space03 }
+      radius: 7px
+      border: { width: 1px, style: solid, color: theme.propBorder }
+      background: theme.propSoft
+    }
+
+    slot back
+    slot icon
+    span title {
+      style {
+        flex: 1
+        minWidth: 0
+        overflow: hidden
+        textOverflow: ellipsis
+        whiteSpace: nowrap
+        font: { size: theme.textXs, weight: 560 }
+        color: theme.componentInk
+      }
+      slot title {
+        text "TheLuminousCenterSeed"
+      }
+    }
+    slot action
+  }
+}
+
+/**
+ * Shared tree row rhythm reused by both `LayerRow` (Layers) and `FileNavRow` (Files)
+ * matching `KitTreeRow` 1:1 (28px inset rounded pills, `textCaption` 13px, `accentSoft` selection).
+ */
+style treeRowBase {
+  position: relative
+  display: flex
+  alignItems: center
+  gap: 6px
+  width: 100%
+  minHeight: 28px
+  radius: theme.radiusRow
+  border: none
+  color: theme.inkSecondary
+  font: { family: theme.fontSans, size: theme.textCaption, weight: 450, letterSpacing: -0.005em }
+  cursor: pointer
+  userSelect: none
+  transition: background 100ms ease, color 100ms ease
+}
+
+public component LayerRow {
+  prop depth = 0
+  variant kind = canvas | component | instance | slot | insert | element | text | plane | state | pass | mask | input | entity
+  variant selected
+  variant activeCanvas
+  variant emptySlot
+  variant dim
+  variant drop = none | before | inside | after
+  variant hovered trigger { hover }
+  variant focused trigger { ":focus-within" }
+
+  render div root {
+    style extends treeRowBase {
+      padding: { top: 0, right: 8px, bottom: 0, left: calc(8px + depth * 14px) }
+    }
+    style variant canvas {
+      color: theme.inkPrimary
+      font: { weight: 550 }
+    }
+    style variant component {
+      color: theme.prop
+      font: { weight: 550 }
+    }
+    style variant instance {
+      color: theme.prop
+      font: { weight: 480 }
+    }
+    style variant text {
+      color: theme.inkMuted
+    }
+    style variant slot {
+      color: theme.accent
+    }
+    style variant insert {
+      color: theme.inkMuted
+    }
+    style variant emptySlot {
+      background: theme.accentSoft
+      color: theme.accent
+    }
+    style variant emptySlot + hovered {
+      background: theme.accentSoftHover
+    }
+    style variant activeCanvas {
+      color: theme.inkPrimary
+      font: { weight: 560 }
+    }
+    style variant hovered {
+      background: theme.bgWellHover
+      color: theme.inkPrimary
+    }
+    style variant selected {
+      background: theme.accentSoft
+      color: theme.inkPrimary
+      font: { weight: 500 }
+    }
+    style variant selected + hovered {
+      background: theme.accentSoftHover
+    }
+    style variant dim {
+      opacity: 0.44
+    }
+    style variant inside {
+      background: theme.accentSoftHover
+      shadow: { inset: true, x: 0, y: 0, blur: 0, spread: 1.5px, color: theme.accent }
+    }
+
+    div dropLine {
+      style {
+        display: none
+        position: absolute
+        left: 8px
+        right: 6px
+        height: 2px
+        radius: 1px
+        background: theme.slotBlue
+        pointerEvents: none
+        zIndex: 2
+      }
+      style variant before {
+        display: block
+        top: -1px
+      }
+      style variant after {
+        display: block
+        bottom: -1px
+      }
+    }
+
+    slot guides
+    slot chevron
+    slot icon
+
+    span label {
+      style {
+        flex: 1
+        minWidth: 0
+        overflow: hidden
+        textOverflow: ellipsis
+        whiteSpace: nowrap
+        lineHeight: 1.3
+      }
+      slot children {
+        text "Zero · Brilliant Nothing"
+      }
+    }
+
+    slot extra
+    slot badge
+
+    div actions {
+      style {
+        display: none
+        alignItems: center
+        gap: 1px
+        flexShrink: 0
+        marginLeft: auto
+      }
+      style variant hovered {
+        display: inline-flex
+      }
+      style variant focused {
+        display: inline-flex
+      }
+      style variant emptySlot {
+        display: inline-flex
+      }
+      style variant dim {
+        display: inline-flex
+      }
+      slot actions
+    }
+  }
+}
+
+public component ComponentDefRow {
+  variant hovered trigger { hover }
+  variant focused trigger { ":focus-within" }
+
+  render div root {
+    style {
+      position: relative
+      display: flex
+      alignItems: center
+      gap: 5px
+      minHeight: 26px
+      padding: { top: theme.space01, right: 6px, bottom: theme.space01, left: 6px }
+      radius: theme.radiusSm
+      color: theme.componentInk
+      font: { size: theme.textXs, weight: 500 }
+      cursor: pointer
+      userSelect: none
+      transition: background 90ms ease, color 90ms ease
+    }
+    style variant hovered {
+      background: theme.tintHover
+      color: theme.componentInk
+    }
+
+    slot icon
+    span label {
+      style {
+        flex: 1
+        minWidth: 0
+        overflow: hidden
+        textOverflow: ellipsis
+        whiteSpace: nowrap
+      }
+      slot children {
+        text "ConcentricStillnessRipples"
+      }
+    }
+    slot meta
+    div actions {
+      style {
+        display: inline-flex
+        alignItems: center
+        gap: theme.space01
+        flexShrink: 0
+        opacity: 0
+        pointerEvents: none
+        transition: opacity 90ms ease
+      }
+      style variant hovered {
+        opacity: 1
+        pointerEvents: auto
+      }
+      style variant focused {
+        opacity: 1
+        pointerEvents: auto
+      }
+      slot actions
+    }
+  }
+}
+
+public component RowIconAction {
+  variant tone = neutral | slot | danger
+  variant hovered trigger { hover }
+
+  render button root(type: "button") {
+    style {
+      display: inline-flex
+      alignItems: center
+      justifyContent: center
+      width: 24px
+      height: 24px
+      border: none
+      radius: 6px
+      background: transparent
+      color: theme.muted
+      cursor: pointer
+      transition: color 100ms ease, background 100ms ease
+    }
+    style variant hovered {
+      background: theme.tintHover
+      color: theme.ink
+    }
+    style variant slot {
+      color: theme.slotText
+    }
+    style variant slot + hovered {
+      background: theme.accentSoftHover
+      color: theme.slotBlue
+    }
+    style variant danger + hovered {
+      background: theme.dangerSoft
+      color: theme.dangerInk
+    }
+
+    slot children {
+      text "+"
+    }
+  }
+}
+
+/**
+ * Section heading inside the Left Sidebar Components Library (`This File`, `Global Components`).
+ * @aka("components group header", "global components header")
+ * @region("left-sidebar")
+ */
+public component ComponentGroupHeading {
+  render div root {
+    style {
+      display: flex
+      alignItems: center
+      justifyContent: space-between
+      gap: theme.space02
+      padding: { top: theme.space03, right: theme.space02, bottom: theme.space02, left: theme.space02 }
+      font: { size: theme.textSmall, weight: 560, letterSpacing: -0.005em }
+      color: theme.muted
+      userSelect: none
+    }
+
+    slot children {
+      text "Global Components"
+    }
+    slot count
+  }
+}
+
+/**
+ * Draggable visual component library card with a bounded live preview well,
+ * component diamond badge, slot/usage metadata, and quick insert button.
+ * @aka("component card", "component preview card", "draggable component")
+ * @region("left-sidebar")
+ */
+public component ComponentPreviewCard {
+  variant dragging
+  variant global
+  variant hovered trigger { hover }
+
+  render div root {
+    style {
+      display: flex
+      flexDirection: column
+      radius: 9px
+      border: { width: 1px, style: solid, color: theme.border }
+      background: theme.bgWell
+      overflow: hidden
+      cursor: grab
+      userSelect: none
+      transition: border-color 120ms ease, background 120ms ease, transform 120ms ease, box-shadow 120ms ease
+    }
+    style variant hovered {
+      borderColor: theme.propBorder
+      background: theme.propSoft
+      shadow: { x: 0, y: 6px, blur: 18px, color: theme.shadowPanel }
+    }
+    style variant dragging {
+      opacity: 0.55
+      cursor: grabbing
+    }
+    style variant theme.light {
+      background: theme.bgWell
+    }
+    style variant theme.light + hovered {
+      background: theme.propSoft
+      shadow: { x: 0, y: 4px, blur: 12px, color: theme.shadowPanel }
+    }
+
+    div previewWell {
+      style {
+        position: relative
+        width: 100%
+        height: 76px
+        display: flex
+        alignItems: center
+        justifyContent: center
+        overflow: hidden
+        background: theme.bgCanvas
+        borderBottom: { width: 1px, style: solid, color: theme.border }
+      }
+      style variant theme.light {
+        background: theme.bgCanvas
+      }
+
+      slot preview
+    }
+
+    div footer {
+      style {
+        display: flex
+        alignItems: center
+        gap: theme.space03
+        padding: { top: theme.space03, right: theme.space04, bottom: theme.space03, left: theme.space04 }
+      }
+
+      slot icon
+
+      div info {
+        style {
+          flex: 1
+          minWidth: 0
+          display: flex
+          flexDirection: column
+          gap: 1px
+        }
+
+        span name {
+          style {
+            font: { size: theme.textSmall, weight: 560 }
+            color: theme.ink
+            overflow: hidden
+            textOverflow: ellipsis
+            whiteSpace: nowrap
+          }
+          slot children {
+            text "Component"
+          }
+        }
+
+        div sub {
+          style {
+            display: flex
+            alignItems: center
+            gap: 4px
+            font: { size: theme.textMicro, weight: 450 }
+            color: theme.muted
+            overflow: hidden
+            textOverflow: ellipsis
+            whiteSpace: nowrap
+          }
+          slot meta
+        }
+      }
+
+      div actions {
+        style {
+          display: inline-flex
+          alignItems: center
+          gap: 2px
+          flexShrink: 0
+        }
+        slot actions
+      }
+    }
+  }
+}
+
+public component FileNavSearch {
+  variant focused trigger { ":focus" }
+
+  render input root(type: "text") {
+    style {
+      flex: 1
+      minWidth: 0
+      height: theme.controlSm
+      padding: { top: 0, right: theme.space4, bottom: 0, left: theme.space4 }
+      border: { width: 1px, style: solid, color: theme.borderHairline }
+      radius: theme.radiusInput
+      background: theme.bgWell
+      color: theme.inkPrimary
+      font: { family: theme.fontSans, size: theme.textSmall, weight: 450 }
+      outline: none
+      transition: border-color 110ms ease, background 110ms ease
+    }
+    style variant focused {
+      borderColor: theme.accentBorder
+      background: theme.bgWellHover
+    }
+  }
+}
+
+public component FileNavRow {
+  prop depth = 0
+  variant kind = folder | file | component | token | mixin
+  variant active
+  variant preselected
+  variant hovered trigger { hover }
+  variant focused trigger { ":focus-within" }
+
+  render div root {
+    style extends treeRowBase {
+      padding: { top: 0, right: 8px, bottom: 0, left: calc(8px + depth * 14px) }
+    }
+    style variant hovered {
+      background: theme.bgWellHover
+      color: theme.inkPrimary
+    }
+    style variant preselected {
+      background: theme.bgWellActive
+      color: theme.inkPrimary
+    }
+    style variant active {
+      background: theme.accentSoft
+      color: theme.inkPrimary
+      font: { weight: 500 }
+    }
+    style variant active + hovered {
+      background: theme.accentSoftHover
+    }
+    style variant component {
+      color: theme.prop
+    }
+    style variant token {
+      color: theme.inkSecondary
+    }
+    style variant token + active {
+      color: theme.inkPrimary
+    }
+    style variant mixin {
+      color: theme.accent
+    }
+
+    slot guides
+    slot chevron
+    span glyph {
+      style {
+        display: inline-flex
+        alignItems: center
+        justifyContent: center
+        width: 16px
+        height: 16px
+        flexShrink: 0
+        color: theme.inkMuted
+        transition: color 100ms ease
+      }
+      style variant active {
+        color: theme.inkPrimary
+      }
+      style variant hovered {
+        color: theme.inkPrimary
+      }
+      style variant token {
+        color: theme.accent
+      }
+      style variant component {
+        color: theme.prop
+      }
+      slot icon
+    }
+    span label {
+      style {
+        flex: 1
+        minWidth: 0
+        overflow: hidden
+        textOverflow: ellipsis
+        whiteSpace: nowrap
+        lineHeight: 1.3
+      }
+      slot children {
+        text "studio-workspace"
+      }
+    }
+    span meta {
+      style {
+        flexShrink: 0
+        maxWidth: 88px
+        overflow: hidden
+        textOverflow: ellipsis
+        whiteSpace: nowrap
+        font: { size: theme.textMicro, weight: 500 }
+        color: theme.inkFaint
+      }
+      slot meta
+    }
+    div actions {
+      style {
+        display: none
+        alignItems: center
+        gap: 2px
+        flexShrink: 0
+      }
+      style variant hovered {
+        display: inline-flex
+      }
+      style variant focused {
+        display: inline-flex
+      }
+      slot actions
+    }
+  }
+}

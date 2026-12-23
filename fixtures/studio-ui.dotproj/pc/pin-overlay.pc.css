@@ -1,0 +1,250 @@
+._pc_PinOverlayRoot_div_4b0908f1_0 {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 25;
+}
+
+._pc_PinOverlayRoot_div_109acd81_0 {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+._pc_PinOverlayRoot_div_4a888641_0 {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+._pc_PinOverlayRoot_div_51bceeef_0 {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+._pc_PinMarkerChip_div_725b3415_0 {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--dw-space2, 4px);
+  left: calc(var(--pc-leftPx, 0) * 1px);
+  pointer-events: auto;
+  position: absolute;
+  top: calc(var(--pc-topPx, 0) * 1px);
+  transform: translate(-50%, -100%);
+}
+
+._pc_PinMarkerChip_button_fef05b71_0 {
+  align-items: center;
+  background: var(--dw-bgPanel, #151920);
+  border: 1.5px solid var(--dw-borderStrong, rgba(255, 255, 255, 0.16));
+  color: var(--dw-inkPrimary, #eef2f6);
+  cursor: pointer;
+  display: inline-flex;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 700;
+  height: 24px;
+  justify-content: center;
+  min-width: 24px;
+  padding: 0 var(--dw-space3, 6px);
+  border-radius: var(--dw-radiusPill, 999px);
+  box-shadow: 0 4px 14px var(--dw-shadowPanel, rgba(0, 0, 0, 0.42));
+}
+
+._pc_PinMarkerChip_div_725b3415_0.v-hovered ._pc_PinMarkerChip_button_fef05b71_0, ._pc_PinMarkerChip_div_725b3415_0:hover ._pc_PinMarkerChip_button_fef05b71_0 {
+  border-color: var(--dw-accent, #85aed1);
+}
+
+._pc_PinMarkerChip_button_fef05b71_0:focus-visible {
+  outline: 2px solid var(--dw-accent, #85aed1);
+  outline-offset: 2px;
+}
+
+._pc_PinMarkerChip_div_725b3415_0.v-active ._pc_PinMarkerChip_button_fef05b71_0 {
+  background: var(--dw-accent, #85aed1);
+  border-color: var(--dw-accent, #85aed1);
+  color: var(--dw-inkOnSolid, #11151a);
+}
+
+._pc_PinMarkerChip_div_725b3415_0.v-resolved ._pc_PinMarkerChip_button_fef05b71_0 {
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  color: var(--dw-inkMuted, #84909e);
+}
+
+._pc_PinMarkerChip_span_847ddc33_0 {
+  display: inline;
+}
+
+._pc_PinMarkerChip_div_725b3415_0.v-resolved ._pc_PinMarkerChip_span_847ddc33_0 {
+  display: none;
+}
+
+._pc_PinMarkerChip_span_29bd1ca0_0 {
+  display: none;
+}
+
+._pc_PinMarkerChip_div_725b3415_0.v-resolved ._pc_PinMarkerChip_span_29bd1ca0_0 {
+  align-items: center;
+  display: inline-flex;
+  justify-content: center;
+}
+
+._pc_PinMarkerChip_span_df4bb75d_0 {
+  display: none;
+}
+
+._pc_PinMarkerChip_div_725b3415_0.v-hasActivity ._pc_PinMarkerChip_span_df4bb75d_0 {
+  align-items: center;
+  background: var(--dw-bgPanel, #151920);
+  border: 1px solid var(--dw-accent, #85aed1);
+  color: var(--dw-inkPrimary, #eef2f6);
+  display: inline-flex;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  padding: var(--dw-space1, 2px) var(--dw-space4, 8px);
+  border-radius: var(--dw-radiusPill, 999px);
+  box-shadow: 0 4px 12px var(--dw-shadowPanel, rgba(0, 0, 0, 0.42));
+  white-space: nowrap;
+}
+
+._pc_PinContextSep_span_1ce81d1d_0 {
+  color: var(--dw-inkMuted, #84909e);
+  font-family: inherit;
+  font-size: 10px;
+}
+
+._pc_PinContextChip_button_0f9d54f1_0 {
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  border: none;
+  color: var(--dw-inkPrimary, #eef2f6);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  padding: var(--dw-space1, 2px) var(--dw-space3, 6px);
+  border-radius: var(--dw-radiusXs, 4px);
+}
+
+._pc_PinContextChip_button_0f9d54f1_0.v-hovered, ._pc_PinContextChip_button_0f9d54f1_0:hover {
+  background: var(--dw-bgWellHover, rgba(255, 255, 255, 0.085));
+}
+
+._pc_PinContextChip_button_0f9d54f1_0:focus-visible {
+  outline: 2px solid var(--dw-accent, #85aed1);
+  outline-offset: 1px;
+}
+
+._pc_PinEntityBadge_span_107e7f4c_0 {
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  color: var(--dw-inkMuted, #84909e);
+  font-family: inherit;
+  font-size: 10px;
+  padding: 1px var(--dw-space3, 6px);
+  border-radius: var(--dw-radiusXs, 4px);
+}
+
+._pc_PinSketchBadge_span_8955b193_0 {
+  background: var(--dw-accentSoft, rgba(133, 174, 209, 0.14));
+  color: var(--dw-accent, #85aed1);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px var(--dw-space3, 6px);
+  border-radius: var(--dw-radiusXs, 4px);
+}
+
+._pc_PinDraftCard_div_345eb8c0_0 {
+  background: var(--dw-bgPanel, #151920);
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  color: var(--dw-inkPrimary, #eef2f6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space4, 8px);
+  left: calc(var(--pc-leftPx, 0) * 1px);
+  padding: var(--dw-space5, 11px);
+  pointer-events: auto;
+  position: absolute;
+  border-radius: var(--dw-radiusMd, 12px);
+  box-shadow: 0 14px 36px var(--dw-shadowOverlay, rgba(0, 0, 0, 0.58));
+  top: calc(var(--pc-topPx, 0) * 1px);
+  width: 264px;
+}
+
+._pc_PinDraftCard_div_6b93f46d_0 {
+  display: none;
+}
+
+._pc_PinDraftCard_div_345eb8c0_0.v-hasChips ._pc_PinDraftCard_div_6b93f46d_0 {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space2, 4px);
+}
+
+._pc_PinDraftCard_textarea_9bf768db_0 {
+  background: var(--dw-bgWell, rgba(255, 255, 255, 0.045));
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  box-sizing: border-box;
+  color: var(--dw-inkPrimary, #eef2f6);
+  font-family: inherit;
+  font-size: var(--dw-textXs, 12px);
+  min-height: 56px;
+  outline: none;
+  padding: var(--dw-space3, 6px) var(--dw-space4, 8px);
+  border-radius: var(--dw-radiusSm, 6px);
+  resize: none;
+  width: 100%;
+}
+
+._pc_PinDraftCard_div_8b59a046_0 {
+  display: flex;
+  gap: var(--dw-space3, 6px);
+  justify-content: flex-end;
+}
+
+._pc_PinDraftCard_button_5ca8ddea_0 {
+  background: transparent;
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  color: var(--dw-inkMuted, #84909e);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  height: 24px;
+  padding: 0 var(--dw-space4, 8px);
+  border-radius: var(--dw-radiusSm, 6px);
+}
+
+._pc_PinDraftCard_button_f2558a3c_0 {
+  background: var(--dw-accent, #85aed1);
+  border: none;
+  color: var(--dw-inkOnSolid, #11151a);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 600;
+  height: 24px;
+  padding: 0 var(--dw-space5, 11px);
+  border-radius: var(--dw-radiusSm, 6px);
+}
+
+._pc_PinPopoverFrame_div_0305eaef_0 {
+  left: calc(var(--pc-leftPx, 0) * 1px);
+  max-height: 380px;
+  pointer-events: auto;
+  position: absolute;
+  top: calc(var(--pc-topPx, 0) * 1px);
+  width: 316px;
+  z-index: 32;
+}
+
+._pc_PinFallbackBody_div_fec40dcb_0 {
+  background: var(--dw-bgPanel, #151920);
+  border: 1px solid var(--dw-border, rgba(255, 255, 255, 0.1));
+  color: var(--dw-inkPrimary, #eef2f6);
+  font-family: inherit;
+  font-size: var(--dw-textXs, 12px);
+  padding: var(--dw-space5, 11px);
+  border-radius: var(--dw-radiusMd, 12px);
+}

@@ -1,0 +1,62 @@
+._pc_DesktopWindow_div_2237e0bb_0 {
+  background: var(--dw-bg, #0f1216);
+  color: var(--dw-ink, #eef2f6);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  width: 100%;
+}
+
+._pc_DesktopWindow_div_61565d2f_0 {
+  flex-shrink: 0;
+  width: 68px;
+}
+
+._pc_DesktopWindow_div_05a02bee_0 {
+  flex: 1;
+}
+
+._pc_DesktopWindow_div_e3fce682_0 {
+  align-items: center;
+  background: var(--dw-surfaceHover, #1f2530);
+  border: 1px solid var(--dw-borderStrong, rgba(255, 255, 255, 0.16));
+  color: var(--dw-ink, #eef2f6);
+  display: inline-flex;
+  font-size: var(--dw-textMicro, 11px);
+  font-weight: 600;
+  height: 24px;
+  justify-content: center;
+  border-radius: 999px;
+  width: 24px;
+}
+
+._pc_DesktopWindow_div_e33cd598_0 {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+._pc_DesktopHomeArtboard_div_d023ae36_0 {
+  background: var(--dw-bg, #0f1216);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--dw-space05, 16px);
+  padding: var(--dw-space07, 32px);
+}
+
+._pc_DesktopHomeArtboard_div_4862b67c_0 {
+  color: var(--dw-ink, #eef2f6);
+  font-size: var(--dw-textDisplay, 20px);
+  font-weight: 600;
+}
+
+._pc_DesktopHomeArtboard_div_496651b2_0 {
+  display: grid;
+  gap: var(--dw-space05, 16px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
