@@ -1535,6 +1535,18 @@ fn reconcile_element(
         if k == "type" {
             has_type_attr = true;
         }
+        // Preserve original typed Expr (e.g. `Expr::Ref(heading)`, `Expr::Bool(true)`, `Expr::Number`)
+        // when the projected compact value was not modified in the Lens HTML!
+        if let Some(orig_expr) = existing
+            .as_ref()
+            .and_then(|o| o.args.iter().find(|(ok, _)| ok == k).map(|(_, oe)| oe))
+        {
+            let compact = format_expr_compact(orig_expr);
+            if v == &compact || v == &format!("{{{compact}}}") {
+                next_args.push((k.clone(), orig_expr.clone()));
+                continue;
+            }
+        }
         next_args.push((k.clone(), Expr::Str(v.clone())));
     }
     if tag_lower == "button" && !has_type_attr && ctx.options.auto_a11y {
@@ -1548,8 +1560,15 @@ fn reconcile_element(
     }
 
     if let Some(orig) = existing {
+        // Preserve PascalCase component tag names (e.g. root `kit.SurfaceCard`) when the HTML
+        // parser lowercased the tag without the user renaming it.
+        let resolved_tag = if orig.tag.eq_ignore_ascii_case(&tag_lower) {
+            orig.tag.clone()
+        } else {
+            tag_lower
+        };
         let styles_changed = !style_blocks_semantically_equal(&orig.styles, &next_styles);
-        let tag_changed = orig.tag != tag_lower;
+        let tag_changed = orig.tag != resolved_tag;
         let args_changed = orig.args != next_args;
         let children_changed = orig.children.len() != next_children.len();
         if styles_changed || tag_changed || args_changed || children_changed {
@@ -1561,7 +1580,7 @@ fn reconcile_element(
         ElementNode {
             id: orig.id,
             namespace: orig.namespace,
-            tag: tag_lower,
+            tag: resolved_tag,
             name: el
                 .attr("data-name")
                 .map(str::to_string)
