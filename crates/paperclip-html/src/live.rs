@@ -10,7 +10,8 @@ use std::path::Path;
 use paperclip::{validate_graph, PcGraph, TargetSchemaRegistry};
 use paperclip::live::{content_hash_hex, LiveTarget, LiveTargetOutput};
 
-use crate::css::{emit_react_tsx, lower_html_css};
+use crate::css::{emit_react_tsx, lower_html_css, render_output_css};
+use crate::dom::{emit_dom_js, DomCodegenOptions};
 use crate::schema::html_target_schema;
 
 /// Decode CSS backslash escape sequences (e.g. `\75 rl` → `url`, `\68 ttps` → `https`, `\@` → `@`)
@@ -327,6 +328,92 @@ impl LiveTarget for HtmlLiveTarget {
     }
 }
 
+/// Zero-React Direct-DOM (`pc-dom`) implementation of [`LiveTarget`].
+///
+/// Enforces the exact same byte-identity Tier 1 invariant as [`HtmlLiveTarget`], hashing emitted
+/// `.pc.dom.mjs` bytes as `structural_fingerprint` so `PatchTier::StyleOnly` is emitted if and
+/// only if the compiled Direct-DOM module is byte-identical (safe for `<0.2 ms` CSS-only live
+/// patching with zero DOM remount and zero iframe teardown).
+#[derive(Debug, Clone)]
+pub struct DomLiveTarget {
+    /// When true, strips external `url(...)` and `@import` from `style_payload` to prevent CSS exfiltration.
+    pub sanitize_css: bool,
+    /// Runtime import specifier emitted inside `.pc.dom.mjs` (default: `"./pc-dom.ts"`).
+    pub runtime_import: String,
+    /// Extension appended to sibling `.pc` imports (default: `".pc.dom.mjs"`).
+    pub import_ext: String,
+}
+
+impl Default for DomLiveTarget {
+    fn default() -> Self {
+        Self {
+            sanitize_css: true,
+            runtime_import: "./pc-dom.ts".to_string(),
+            import_ext: ".pc.dom.mjs".to_string(),
+        }
+    }
+}
+
+impl DomLiveTarget {
+    pub fn live_safe() -> Self {
+        Self::default()
+    }
+
+    pub fn with_runtime_import(mut self, spec: impl Into<String>) -> Self {
+        self.runtime_import = spec.into();
+        self
+    }
+
+    pub fn with_import_ext(mut self, ext: impl Into<String>) -> Self {
+        self.import_ext = ext.into();
+        self
+    }
+}
+
+impl LiveTarget for DomLiveTarget {
+    fn target_id(&self) -> &str {
+        "pc-dom"
+    }
+
+    fn compile_entry(&self, graph: &PcGraph, _entry: &str) -> Result<LiveTargetOutput, String> {
+        let lowered = lower_html_css(graph)?;
+        let dom_js = emit_dom_js(
+            &lowered,
+            &DomCodegenOptions {
+                css_import_path: None,
+                runtime_import: self.runtime_import.clone(),
+                emit_types: false,
+                import_ext: self.import_ext.clone(),
+            },
+        );
+        let full_css = render_output_css(&lowered);
+        let style_payload = if self.sanitize_css {
+            sanitize_live_css(&full_css)
+        } else {
+            full_css.clone()
+        };
+
+        let structural_fingerprint = content_hash_hex(dom_js.as_bytes());
+        let style_hash = content_hash_hex(style_payload.as_bytes());
+
+        let mut registry = TargetSchemaRegistry::default();
+        registry.register(html_target_schema());
+        let diagnostics = validate_graph(graph, &registry);
+
+        let mut artifacts = BTreeMap::new();
+        artifacts.insert(".pc.dom.mjs".to_string(), dom_js);
+        artifacts.insert(".css".to_string(), full_css);
+
+        Ok(LiveTargetOutput {
+            structural_fingerprint,
+            style_hash,
+            style_payload,
+            artifacts,
+            diagnostics,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -484,5 +571,38 @@ public component Card {
         assert!(!clean.contains("@import"));
         assert!(clean.contains("—é🎉"));
         assert!(clean.contains("url(\"./local.png\")"));
+    }
+
+    #[test]
+    fn dom_live_target_emits_sound_style_only_vs_structural_tiers() {
+        let app_v1 = r#"target html
+public component Card {
+  prop title: string = "Hello"
+  render div root {
+    style { background: #121216; padding: 16px; }
+    span heading { text title }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("card.pc", app_v1);
+        let mut session = LiveSession::new(DomLiveTarget::live_safe());
+        let init = session.register_entry("card.pc", &loader);
+        assert!(init.ok);
+        assert_eq!(init.tier, PatchTier::Structural);
+        assert!(init.artifacts.contains_key(".pc.dom.mjs"));
+
+        // CSS-only change -> PatchTier::StyleOnly!
+        let style_edit = app_v1.replace("padding: 16px;", "padding: 24px;");
+        let envs = session.update_file("card.pc", style_edit, None, &loader);
+        assert_eq!(envs[0].tier, PatchTier::StyleOnly);
+        assert!(envs[0].style_payload.as_deref().unwrap().contains("24px"));
+
+        // Structural change (adding element) -> PatchTier::Structural!
+        let struct_edit = app_v1.replace(
+            "span heading { text title }",
+            "span heading { text title }\n    span sub { text \"Sub\" }",
+        );
+        let envs2 = session.update_file("card.pc", struct_edit, None, &loader);
+        assert_eq!(envs2[0].tier, PatchTier::Structural);
     }
 }

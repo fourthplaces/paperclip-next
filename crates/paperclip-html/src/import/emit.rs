@@ -10,6 +10,19 @@ use super::{
 // Paperclip Emitters (HTML + Native SwiftUI / Compose)
 // ---------------------------------------------------------------------------
 
+fn is_pc_bare_numeric_literal(v: &str) -> bool {
+    if v.is_empty() || v.starts_with('+') {
+        return false;
+    }
+    let body = v.strip_prefix('-').unwrap_or(v);
+    if body.is_empty() || !body.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return false;
+    }
+    body.bytes().filter(|&b| b == b'.').count() <= 1
+        && body.bytes().any(|b| b.is_ascii_digit())
+        && v.parse::<f64>().is_ok_and(|n| n.is_finite())
+}
+
 pub(super) fn emit_ir_html(
     node: &IrNode,
     is_root: bool,
@@ -27,7 +40,10 @@ pub(super) fn emit_ir_html(
             .attrs
             .iter()
             .map(|(k, v)| {
-                if is_component && (v == "true" || v == "false" || v.parse::<f64>().is_ok()) {
+                if let Some(prop_ref) = v.strip_prefix("__pc_prop__:") {
+                    let resolved = prop_renames.get(prop_ref).map(String::as_str).unwrap_or(prop_ref);
+                    format!("{k}: {resolved}")
+                } else if is_component && (v == "true" || v == "false" || is_pc_bare_numeric_literal(v)) {
                     format!("{k}: {v}")
                 } else {
                     format!("{k}: \"{}\"", escape_pc_string(&decode_html_entities(v)))
@@ -40,12 +56,13 @@ pub(super) fn emit_ir_html(
         if node.extends_styles.is_empty()
             && node.base_styles.is_empty()
             && node.variant_styles.is_empty()
+            && node.signals.is_empty()
             && node.children.is_empty()
         {
-            out.push_str(&format!("{pad}{ns}.{comp_name} {}{attrs_str}\n", node.name));
+            out.push_str(&format!("{pad}{prefix}{ns}.{comp_name} {}{attrs_str}\n", node.name));
             return;
         }
-        out.push_str(&format!("{pad}{ns}.{comp_name} {}{attrs_str} {{\n", node.name));
+        out.push_str(&format!("{pad}{prefix}{ns}.{comp_name} {}{attrs_str} {{\n", node.name));
         emit_style_blocks(
             &node.extends_styles,
             &node.base_styles,
@@ -53,6 +70,10 @@ pub(super) fn emit_ir_html(
             indent + 1,
             out,
         );
+        let sig_pad = "  ".repeat(indent + 1);
+        for (ev, target) in &node.signals {
+            out.push_str(&format!("{sig_pad}on {ev} -> {target}\n"));
+        }
         for child in &node.children {
             emit_ir_child_html(child, indent + 1, prop_renames, out);
         }
@@ -73,6 +94,10 @@ pub(super) fn emit_ir_html(
         indent + 1,
         out,
     );
+    let sig_pad = "  ".repeat(indent + 1);
+    for (ev, target) in &node.signals {
+        out.push_str(&format!("{sig_pad}on {ev} -> {target}\n"));
+    }
 
     for child in &node.children {
         emit_ir_child_html(child, indent + 1, prop_renames, out);
@@ -129,7 +154,10 @@ pub(super) fn emit_ir_native(
                 .attrs
                 .iter()
                 .map(|(k, v)| {
-                    if v == "true" || v == "false" || v.parse::<f64>().is_ok() {
+                    if let Some(prop_ref) = v.strip_prefix("__pc_prop__:") {
+                        let resolved = prop_renames.get(prop_ref).map(String::as_str).unwrap_or(prop_ref);
+                        format!("{k}: {resolved}")
+                    } else if v == "true" || v == "false" || is_pc_bare_numeric_literal(v) {
                         format!("{k}: {v}")
                     } else {
                         format!("{k}: \"{}\"", escape_pc_string(&decode_html_entities(v)))
@@ -138,10 +166,14 @@ pub(super) fn emit_ir_native(
                 .collect();
             format!("({})", joined.join(", "))
         };
-        if node.children.is_empty() {
-            out.push_str(&format!("{pad}{ns}.{comp_name} {}{attrs_str}\n", node.name));
+        if node.children.is_empty() && node.signals.is_empty() {
+            out.push_str(&format!("{pad}{prefix}{ns}.{comp_name} {}{attrs_str}\n", node.name));
         } else {
-            out.push_str(&format!("{pad}{ns}.{comp_name} {}{attrs_str} {{\n", node.name));
+            out.push_str(&format!("{pad}{prefix}{ns}.{comp_name} {}{attrs_str} {{\n", node.name));
+            let sig_pad = "  ".repeat(indent + 1);
+            for (ev, target) in &node.signals {
+                out.push_str(&format!("{sig_pad}on {ev} -> {target}\n"));
+            }
             for child in &node.children {
                 emit_ir_child_native(child, indent + 1, target, prop_renames, out);
             }

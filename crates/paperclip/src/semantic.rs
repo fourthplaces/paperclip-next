@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +74,135 @@ impl FileLoader for MemoryFileLoader {
             .get(&key)
             .cloned()
             .ok_or_else(|| format!("missing virtual `.pc` file `{key}`"))
+    }
+}
+
+/// Ergonomic filesystem [`FileLoader`] supporting logical import prefix aliases (e.g.
+/// `"@kit/" -> kit_dir`), strict path-traversal rejection, optional in-memory file overlays, and
+/// automatic source capture for zero-re-read `ui.manifest.v1` provenance hashing.
+pub struct AliasFileLoader {
+    aliases: BTreeMap<String, PathBuf>,
+    overlays: BTreeMap<String, String>,
+    loaded_sources: Mutex<BTreeMap<String, String>>,
+}
+
+impl Default for AliasFileLoader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AliasFileLoader {
+    pub fn new() -> Self {
+        Self {
+            aliases: BTreeMap::new(),
+            overlays: BTreeMap::new(),
+            loaded_sources: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    /// Map a logical import prefix (e.g. `"@kit"` or `"@kit/"`) to a root directory on disk.
+    pub fn with_alias(mut self, prefix: impl Into<String>, root_dir: impl Into<PathBuf>) -> Self {
+        let mut key = prefix.into();
+        if !key.ends_with('/') {
+            key.push('/');
+        }
+        self.aliases.insert(key, root_dir.into());
+        self
+    }
+
+    /// Register an in-memory source overlay for `canonical_or_rel_path` (takes precedence over disk).
+    pub fn with_overlay(mut self, path: impl Into<String>, source: impl Into<String>) -> Self {
+        let p = path.into();
+        let canonical = Path::new(&p)
+            .canonicalize()
+            .map(|c| c.to_string_lossy().to_string())
+            .unwrap_or_else(|_| normalize_path(&p));
+        let src = source.into();
+        self.overlays.insert(normalize_path(&p), src.clone());
+        self.overlays.insert(canonical, src);
+        self
+    }
+
+    /// Snapshot of all `.pc` sources read through this loader (feed directly into
+    /// [`crate::emit_ui_manifest_with_sources`] to avoid redundant disk reads).
+    pub fn loaded_sources(&self) -> BTreeMap<String, String> {
+        self.loaded_sources
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    fn resolve_alias_checked(&self, import_path: &str) -> Option<Result<String, String>> {
+        for (prefix, root_dir) in &self.aliases {
+            if let Some(rest) = import_path.strip_prefix(prefix.as_str()) {
+                let rel = Path::new(rest);
+                if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
+                    return Some(Err(format!(
+                        "unsafe `{import_path}` import path (path traversal forbidden)"
+                    )));
+                }
+                let joined = root_dir.join(rel);
+                let canonical = joined.canonicalize().unwrap_or(joined);
+                return Some(Ok(canonical.to_string_lossy().to_string()));
+            }
+        }
+        if import_path.starts_with("@kit/") {
+            return Some(Err(format!(
+                "import \"{import_path}\" requires a host-supplied `--kit <dir>`"
+            )));
+        }
+        None
+    }
+}
+
+impl FileLoader for AliasFileLoader {
+    fn load_source(&self, canonical_path: &str) -> Result<String, String> {
+        if let Some(ov) = self
+            .overlays
+            .get(canonical_path)
+            .or_else(|| self.overlays.get(&normalize_path(canonical_path)))
+        {
+            if let Ok(mut g) = self.loaded_sources.lock() {
+                g.insert(canonical_path.to_string(), ov.clone());
+            }
+            return Ok(ov.clone());
+        }
+        if let Ok(g) = self.loaded_sources.lock() {
+            if let Some(existing) = g.get(canonical_path) {
+                return Ok(existing.clone());
+            }
+        }
+        let src = std::fs::read_to_string(canonical_path)
+            .map_err(|e| format!("failed to read '{canonical_path}': {e}"))?;
+        if let Ok(mut g) = self.loaded_sources.lock() {
+            g.insert(canonical_path.to_string(), src.clone());
+        }
+        Ok(src)
+    }
+
+    fn resolve_import(&self, from_file: &str, import_path: &str) -> String {
+        if let Some(Ok(resolved)) = self.resolve_alias_checked(import_path) {
+            return resolved;
+        }
+        let base = Path::new(from_file).parent().unwrap_or_else(|| Path::new("."));
+        let joined = base.join(import_path);
+        joined
+            .canonicalize()
+            .unwrap_or(joined)
+            .to_string_lossy()
+            .to_string()
+    }
+
+    fn resolve_import_checked(
+        &self,
+        from_file: &str,
+        import_path: &str,
+    ) -> Result<String, String> {
+        if let Some(res) = self.resolve_alias_checked(import_path) {
+            return res;
+        }
+        Ok(self.resolve_import(from_file, import_path))
     }
 }
 
@@ -2855,5 +2984,43 @@ mod tests {
             .expect("resolve custom loader alias");
         assert_eq!(path, "shared/tokens.pc");
         assert_eq!(doc.tokens.len(), 1);
+    }
+
+    #[test]
+    fn alias_file_loader_resolves_overlays_rejects_traversal_and_captures_sources() {
+        let dir = std::env::temp_dir().join(format!(
+            "paperclip_alias_loader_test_{}",
+            std::process::id()
+        ));
+        let kit_dir = dir.join("kit");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&kit_dir).unwrap();
+        let tok_path = kit_dir.join("tokens.pc");
+        let app_path = dir.join("app.pc");
+        std::fs::write(&tok_path, "target any\npublic token accent = #6095ff\n").unwrap();
+        std::fs::write(
+            &app_path,
+            "target html\nimport \"@kit/tokens.pc\" as t\npublic component App { render div { style { color: t.accent } } }\n",
+        )
+        .unwrap();
+
+        let loader = AliasFileLoader::new()
+            .with_alias("@kit", &kit_dir)
+            .with_overlay(
+                app_path.to_string_lossy().to_string(),
+                "target html\nimport \"@kit/tokens.pc\" as t\npublic component OverlayApp { render div { style { color: t.accent } } }\n",
+            );
+
+        // Traversal must be rejected!
+        let bad = loader.resolve_import_checked(&app_path.to_string_lossy(), "@kit/../secret.pc");
+        assert!(bad.is_err(), "path traversal should fail closed");
+
+        let graph = PcGraph::load(&app_path.to_string_lossy(), &loader).unwrap();
+        let entry_doc = graph.documents.get(&graph.entry).unwrap();
+        assert_eq!(entry_doc.components[0].name, "OverlayApp");
+        let captured = loader.loaded_sources();
+        assert_eq!(captured.len(), 2, "expected app + @kit/tokens captured");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

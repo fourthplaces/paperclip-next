@@ -102,6 +102,7 @@ pub(crate) fn decode_element_styles_for_lens(
         variant_arm_lookup,
         props: &mut dummy_props,
         slots: BTreeSet::new(),
+        signals: BTreeSet::new(),
         used_tokens: false,
         used_component_imports: BTreeMap::new(),
         used_triggers: BTreeSet::new(),

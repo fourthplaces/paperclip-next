@@ -277,3 +277,49 @@ public style borderedCard {
         assert!(res.pc_source.contains("style variant overdue"), "{}", res.pc_source);
         assert!(parse_document(&res.pc_source, "status-row.pc").is_ok(), "{}", res.pc_source);
     }
+
+    #[test]
+    fn lifts_kit_root_component_prop_bindings_and_declarative_signals() {
+        let kit_tokens = "target any\npublic token { surface: #121216; accent: #6095ff; }\n";
+        let kit_comps = r#"target html
+public component SurfaceCard {
+  prop title: string = "Card"
+  render div root {
+    span t { text title }
+    slot children
+  }
+}
+public component PrimaryButton {
+  prop label: string = "Go"
+  signal pressed
+  render button root {
+    on press -> pressed
+    text label
+  }
+}
+"#;
+        let ctx = KitImportContext::from_documents(
+            &[
+                ("tokens.pc".into(), kit_tokens.into()),
+                ("kit.pc".into(), kit_comps.into()),
+            ],
+            "@kit",
+        );
+        let opts = ctx.import_options("CounterApp");
+        let html = r#"
+        <SurfaceCard title="{heading}">
+          <PrimaryButton label="Increment" onPressed="increment" />
+          <button data-signal="reset" class="p-2 bg-[#6095ff]">Reset</button>
+        </SurfaceCard>
+        "#;
+        let res = import_html_to_pc(html, &opts);
+        assert!(!res.has_errors, "diagnostics: {:?}", res.diagnostics);
+        assert!(res.signals.contains(&"increment".to_string()), "{:?}", res.signals);
+        assert!(res.signals.contains(&"reset".to_string()), "{:?}", res.signals);
+        assert!(res.pc_source.contains("render kit.SurfaceCard"), "{}", res.pc_source);
+        assert!(res.pc_source.contains("on pressed -> increment"), "{}", res.pc_source);
+        assert!(res.pc_source.contains("on press -> reset"), "{}", res.pc_source);
+        assert!(res.pc_source.contains("signal increment"), "{}", res.pc_source);
+        assert!(res.pc_source.contains("signal reset"), "{}", res.pc_source);
+        assert!(parse_document(&res.pc_source, "counter.pc").is_ok(), "{}", res.pc_source);
+    }

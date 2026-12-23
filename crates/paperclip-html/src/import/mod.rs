@@ -422,6 +422,272 @@ impl Default for ImportOptions {
     }
 }
 
+impl ImportOptions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_component_name(mut self, name: impl Into<String>) -> Self {
+        self.component_name = Some(name.into());
+        self
+    }
+
+    pub fn with_target(mut self, target: ImportTarget) -> Self {
+        self.target = target;
+        self
+    }
+
+    pub fn with_strict_tokens(mut self, strict: bool) -> Self {
+        self.strict_tokens = strict;
+        self
+    }
+
+    pub fn with_auto_a11y(mut self, enabled: bool) -> Self {
+        self.auto_a11y = enabled;
+        self
+    }
+
+    pub fn with_auto_dedupe(mut self, enabled: bool) -> Self {
+        self.auto_dedupe = enabled;
+        self
+    }
+}
+
+/// Reusable kit-aware context for translating HTML/JSX + Tailwind into canonical `.pc` (and
+/// applying bidirectional HTML+Tailwind Lens edits) snapped onto a host's external pure-`.pc`
+/// Component Kit (`tokens.pc`, `kit.pc`, `styles.pc`, etc.).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KitImportContext {
+    pub token_import: Option<String>,
+    pub token_alias: String,
+    pub tokens: TokenCatalog,
+    pub components: BTreeMap<String, ComponentImportEntry>,
+    pub style_mixins: StyleMixinCatalog,
+}
+
+impl KitImportContext {
+    /// Build a [`KitImportContext`] purely in memory from `(rel_file_name, pc_source)` pairs
+    /// (zero filesystem I/O!). `alias_prefix` is typically `"@kit"` or `"."`.
+    pub fn from_documents(docs: &[(String, String)], alias_prefix: &str) -> Self {
+        let prefix = alias_prefix.trim_end_matches('/');
+        let mut token_import: Option<String> = None;
+        let mut tokens = TokenCatalog::default();
+        let mut components: BTreeMap<String, ComponentImportEntry> = BTreeMap::new();
+        let mut style_mixins = StyleMixinCatalog::default();
+
+        for (rel_name, src) in docs {
+            let import_path = if prefix.is_empty() {
+                rel_name.clone()
+            } else {
+                format!("{prefix}/{rel_name}")
+            };
+            let stem = rel_name
+                .trim_end_matches(".pc")
+                .rsplit('/')
+                .next()
+                .unwrap_or("kit");
+            let ns: String = stem
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+                .collect();
+
+            if let Ok(doc) = parse_document(src, rel_name) {
+                if !doc.tokens.is_empty() {
+                    let parsed_tokens = TokenCatalog::from_tokens_pc(src);
+                    if !parsed_tokens.is_empty() {
+                        if token_import.is_none() || rel_name.ends_with("tokens.pc") {
+                            token_import = Some(import_path.clone());
+                        }
+                        for entry in parsed_tokens.entries {
+                            if !tokens.entries.iter().any(|e| e.name == entry.name) {
+                                tokens.entries.push(entry);
+                            }
+                        }
+                    }
+                }
+                for comp in &doc.components {
+                    if comp.is_public {
+                        components.entry(comp.name.clone()).or_insert_with(|| {
+                            ComponentImportEntry {
+                                component_name: comp.name.clone(),
+                                namespace: if ns.is_empty() { "kit".to_string() } else { ns.clone() },
+                                import_path: import_path.clone(),
+                            }
+                        });
+                    }
+                }
+                if !doc.styles.is_empty() {
+                    let parsed_mixins = StyleMixinCatalog::from_styles_pc(
+                        src,
+                        if ns.is_empty() { "s" } else { &ns },
+                        &import_path,
+                    );
+                    for entry in parsed_mixins.entries {
+                        if !style_mixins.entries.iter().any(|e| e.name == entry.name) {
+                            style_mixins.entries.push(entry);
+                        }
+                    }
+                }
+            }
+        }
+
+        Self {
+            token_import,
+            token_alias: "t".to_string(),
+            tokens,
+            components,
+            style_mixins,
+        }
+    }
+
+    /// Scan a pure-`.pc` Component Kit directory (`tokens.pc`, `kit.pc`, `styles.pc`, etc.) into
+    /// a ready-to-use [`KitImportContext`] with logical `alias_prefix` imports (e.g. `"@kit"`).
+    pub fn from_kit_dir(kit_dir: &std::path::Path, alias_prefix: &str) -> Result<Self, String> {
+        let mut docs: Vec<(String, String)> = Vec::new();
+        let entries = std::fs::read_dir(kit_dir)
+            .map_err(|e| format!("failed to read kit dir '{}': {e}", kit_dir.display()))?;
+        let mut paths: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("pc"))
+            .collect();
+        paths.sort();
+        for p in paths {
+            let fname = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("kit.pc")
+                .to_string();
+            let src = std::fs::read_to_string(&p)
+                .map_err(|e| format!("failed to read '{}': {e}", p.display()))?;
+            docs.push((fname, src));
+        }
+        Ok(Self::from_documents(&docs, alias_prefix))
+    }
+
+    /// Build ready-to-use [`ImportOptions`] pre-wired with this kit's tokens, components, and mixins.
+    pub fn import_options(&self, component_name: impl Into<String>) -> ImportOptions {
+        ImportOptions {
+            target: ImportTarget::Html,
+            component_name: Some(component_name.into()),
+            token_import: self.token_import.clone(),
+            token_alias: if self.token_alias.is_empty() {
+                "t".to_string()
+            } else {
+                self.token_alias.clone()
+            },
+            tokens: self.tokens.clone(),
+            components: self.components.clone(),
+            style_mixins: self.style_mixins.clone(),
+            ..ImportOptions::default()
+        }
+    }
+}
+
+/// Tolerant streaming HTML/JSX + Tailwind -> canonical `.pc` translator for live LLM token streams.
+///
+/// Auto-strips incomplete trailing open-tag fragments, closes unclosed quotes, and closes any
+/// still-open HTML/JSX tag stack before invoking [`import_html_to_pc`], so hosts can paint live
+/// pixels mid-stream before the model finishes generating the full component.
+pub fn import_html_to_pc_streaming(partial_source: &str, options: &ImportOptions) -> ImportResult {
+    let repaired = close_streaming_html(partial_source);
+    import_html_to_pc(&repaired, options)
+}
+
+fn close_streaming_html(partial: &str) -> String {
+    let trimmed = partial.trim_end();
+    if trimmed.is_empty() {
+        return "<div></div>".to_string();
+    }
+
+    // Track tag stack & whether we are currently inside an unclosed `<tag ...` header.
+    let bytes = trimmed.as_bytes();
+    let mut stack: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    let mut last_complete_end = trimmed.len();
+    const VOID_TAGS: &[&str] = &[
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
+        "source", "track", "wbr",
+    ];
+
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let tag_start = i;
+            if trimmed[i..].starts_with("<!--") {
+                if let Some(end_rel) = trimmed[i + 4..].find("-->") {
+                    i += 4 + end_rel + 3;
+                    continue;
+                } else {
+                    last_complete_end = tag_start;
+                    break;
+                }
+            }
+            // Scan to matching `>` respecting quoted attribute values.
+            let mut j = i + 1;
+            let mut quote: Option<u8> = None;
+            let mut closed = false;
+            while j < bytes.len() {
+                let b = bytes[j];
+                if let Some(q) = quote {
+                    if b == b'\\' && j + 1 < bytes.len() {
+                        j += 2;
+                        continue;
+                    }
+                    if b == q {
+                        quote = None;
+                    }
+                } else if b == b'"' || b == b'\'' {
+                    quote = Some(b);
+                } else if b == b'>' {
+                    closed = true;
+                    break;
+                }
+                j += 1;
+            }
+            if !closed {
+                // Mid-stream inside an incomplete `<div class="...` tag: drop only that partial tag.
+                last_complete_end = tag_start;
+                break;
+            }
+            let inner = trimmed[i + 1..j].trim();
+            let is_closing = inner.starts_with('/');
+            let is_self_closing = inner.ends_with('/');
+            let name_part = inner
+                .trim_start_matches('/')
+                .trim_end_matches('/')
+                .split(|c: char| c.is_whitespace() || c == '/')
+                .next()
+                .unwrap_or("");
+            if !name_part.is_empty() && !name_part.starts_with('!') {
+                if is_closing {
+                    if let Some(pos) = stack.iter().rposition(|t| t == name_part) {
+                        stack.truncate(pos);
+                    }
+                } else if !is_self_closing
+                    && !VOID_TAGS.contains(&name_part.to_ascii_lowercase().as_str())
+                {
+                    stack.push(name_part.to_string());
+                }
+            }
+            i = j + 1;
+        } else {
+            i += 1;
+        }
+    }
+
+    let mut out = trimmed[..last_complete_end].to_string();
+    if out.trim().is_empty() {
+        return "<div></div>".to_string();
+    }
+    for tag in stack.into_iter().rev() {
+        out.push_str("</");
+        out.push_str(&tag);
+        out.push('>');
+    }
+    out
+}
+
 /// Record of a literal or Tailwind utility snapped to a workspace token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -461,6 +727,8 @@ pub struct ImportResult {
     pub props: Vec<String>,
     pub variants: Vec<String>,
     pub slots: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signals: Vec<String>,
     pub snapped_tokens: Vec<SnappedToken>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proposed_tokens: Vec<ProposedToken>,
@@ -528,6 +796,7 @@ pub fn import_html_to_pc(source: &str, options: &ImportOptions) -> ImportResult 
                 props: Vec::new(),
                 variants: Vec::new(),
                 slots: Vec::new(),
+                signals: Vec::new(),
                 snapped_tokens: Vec::new(),
                 proposed_tokens: Vec::new(),
                 unmapped_classes: Vec::new(),
@@ -636,6 +905,7 @@ pub fn import_html_to_pc(source: &str, options: &ImportOptions) -> ImportResult 
         variant_arm_lookup: &variant_arm_lookup,
         props: &mut props,
         slots: BTreeSet::new(),
+        signals: BTreeSet::new(),
         used_tokens: false,
         used_component_imports: BTreeMap::new(),
         used_triggers: BTreeSet::new(),
@@ -660,6 +930,7 @@ pub fn import_html_to_pc(source: &str, options: &ImportOptions) -> ImportResult 
     let used_component_imports = ctx.used_component_imports;
     let used_triggers = ctx.used_triggers;
     let slots: Vec<String> = ctx.slots.into_iter().collect();
+    let signals: Vec<String> = ctx.signals.into_iter().collect();
     let snapped_tokens = ctx.snapped_tokens;
     let proposed_tokens = ctx.proposed_tokens;
     let unmapped_classes: Vec<String> = ctx.unmapped_classes.into_iter().collect();
@@ -790,7 +1061,11 @@ pub fn import_html_to_pc(source: &str, options: &ImportOptions) -> ImportResult 
         }
     }
 
-    if !prop_list.is_empty() || !variant_names.is_empty() {
+    for sig in &signals {
+        out.push_str(&format!("  signal {sig}\n"));
+    }
+
+    if !prop_list.is_empty() || !variant_names.is_empty() || !signals.is_empty() {
         out.push('\n');
     }
     if !blend_blocks.is_empty() {
@@ -814,6 +1089,7 @@ pub fn import_html_to_pc(source: &str, options: &ImportOptions) -> ImportResult 
         props: prop_list,
         variants: variant_names,
         slots,
+        signals,
         snapped_tokens,
         proposed_tokens,
         unmapped_classes,
@@ -903,6 +1179,8 @@ pub(super) struct IrNode {
     pub(super) component_ref: Option<(String, String)>,
     pub(super) name: String,
     pub(super) attrs: BTreeMap<String, String>,
+    /// Declarative Paperclip signal forwards (`(event, target_signal)` -> `on <event> -> <target_signal>`).
+    pub(super) signals: Vec<(String, String)>,
     /// Optional `style extends <ref>` bound from `styles.pc` or intra-file auto-DRY extraction.
     pub(super) extends_styles: Vec<String>,
     pub(super) base_styles: BTreeMap<String, String>,
@@ -924,6 +1202,7 @@ pub(in crate::import) struct LowerCtx<'a> {
     pub(super) variant_arm_lookup: &'a BTreeMap<String, String>,
     pub(super) props: &'a mut BTreeMap<String, String>,
     pub(super) slots: BTreeSet<String>,
+    pub(super) signals: BTreeSet<String>,
     pub(super) used_tokens: bool,
     pub(super) used_component_imports: BTreeMap<String, String>,
     pub(super) used_triggers: BTreeSet<String>,
@@ -1055,6 +1334,7 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
                 component_ref: Some((ns, comp_name)),
                 name: inst_name,
                 attrs,
+                signals: Vec::new(),
                 extends_styles: Vec::new(),
                 base_styles,
                 variant_styles,
@@ -1063,11 +1343,10 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
         }
     }
 
-    let component_entry = if !is_root
-        && raw_tag
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_uppercase())
+    let component_entry = if raw_tag
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_uppercase())
     {
         ctx.options.components.get(raw_tag).cloned()
     } else {
@@ -1084,13 +1363,40 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
             .unwrap_or_else(|| format!("{}{}", to_camel_case(&entry.component_name), ctx.node_counter));
 
         let mut attrs = BTreeMap::new();
+        let mut node_signals: Vec<(String, String)> = Vec::new();
         for (k, v) in &el.attrs {
-            if matches!(k.as_str(), "class" | "className" | "style" | "data-name" | "data-pc-id")
-                || (k.starts_with("on") && k.len() > 2)
+            if matches!(
+                k.as_str(),
+                "class" | "className" | "style" | "data-name" | "data-pc-id" | "data-component"
+            ) || k.starts_with("data-variant-")
+                || k.starts_with("data-prop-")
             {
                 continue;
             }
-            attrs.insert(k.clone(), v.clone());
+            if let Some((ev, sig)) = parse_declarative_signal_attr(k, v, true) {
+                ctx.signals.insert(sig.clone());
+                node_signals.push((ev, sig));
+                continue;
+            }
+            if k.starts_with("on") && k.len() > 2 {
+                continue;
+            }
+            let trimmed_v = v.trim();
+            if trimmed_v.starts_with('{') && trimmed_v.ends_with('}') {
+                let inner = trimmed_v[1..trimmed_v.len() - 1].trim();
+                if inner == "true" || inner == "false" || inner.parse::<f64>().is_ok() {
+                    attrs.insert(k.clone(), inner.to_string());
+                } else if let Some((prop_name, default_val)) = parse_prop_interpolation(inner) {
+                    ctx.props
+                        .entry(prop_name.clone())
+                        .or_insert_with(|| default_val.unwrap_or_default());
+                    attrs.insert(k.clone(), format!("__pc_prop__:{prop_name}"));
+                } else {
+                    attrs.insert(k.clone(), v.clone());
+                }
+            } else {
+                attrs.insert(k.clone(), v.clone());
+            }
         }
 
         let mut base_styles = BTreeMap::new();
@@ -1134,6 +1440,7 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
             component_ref: Some((entry.namespace, entry.component_name)),
             name: inst_name,
             attrs,
+            signals: node_signals,
             extends_styles: Vec::new(),
             base_styles,
             variant_styles,
@@ -1151,8 +1458,10 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
     let mut base_styles: BTreeMap<String, String> = BTreeMap::new();
     let mut variant_styles: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut attrs: BTreeMap<String, String> = BTreeMap::new();
+    let mut node_signals: Vec<(String, String)> = Vec::new();
 
-    // Copy safe HTML attributes, stripping React handlers & translator meta-attrs.
+    // Copy safe HTML attributes, lifting declarative signals (`data-signal` / `onClick="sig"` /
+    // `onPress="sig"` / `onChange="sig"`) into native Paperclip `signal` + `on <event> -> <sig>`.
     for (k, v) in &el.attrs {
         if matches!(k.as_str(), "class" | "className" | "style" | "data-component" | "data-name")
             || k.starts_with("data-variant-")
@@ -1160,12 +1469,17 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
         {
             continue;
         }
+        if let Some((ev, sig)) = parse_declarative_signal_attr(k, v, false) {
+            ctx.signals.insert(sig.clone());
+            node_signals.push((ev, sig));
+            continue;
+        }
         if k.starts_with("on") && k.len() > 2 {
             ctx.diagnostics.push(ImportDiagnostic {
                 severity: "warning".into(),
                 code: "event-handler-stripped".into(),
                 message: format!(
-                    "Stripped event handler `{k}` on `<{tag_lower}>`: wire event handlers from the host controller."
+                    "Stripped imperative event handler `{k}` on `<{tag_lower}>`: pass a declarative signal identifier (e.g. `data-signal=\"clicked\"` or `{k}=\"clicked\"`)."
                 ),
             });
             continue;
@@ -1458,11 +1772,74 @@ fn lower_element(el: &HtmlElement, is_root: bool, ctx: &mut LowerCtx<'_>) -> IrN
         component_ref: None,
         name: node_name,
         attrs,
+        signals: node_signals,
         extends_styles: Vec::new(),
         base_styles,
         variant_styles,
         children,
     }
+}
+
+/// Extract a declarative Paperclip signal forward `(event, signal_name)` from an HTML/JSX
+/// attribute like `data-signal="incrementClicked"`, `onPress="incrementClicked"`,
+/// `onPressed="incrementClicked"`, `onClick={incrementClicked}`, or `onChange="queryChanged"`.
+/// Imperative JS closures like `onClick={() => foo()}` return `None`.
+fn parse_declarative_signal_attr(
+    attr_name: &str,
+    raw_val: &str,
+    is_component: bool,
+) -> Option<(String, String)> {
+    let trimmed = raw_val
+        .trim()
+        .trim_start_matches('{')
+        .trim_end_matches('}')
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'');
+    let is_valid_ident = !trimmed.is_empty()
+        && trimmed
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !is_valid_ident {
+        return None;
+    }
+
+    if attr_name == "data-signal" {
+        return Some(("press".to_string(), trimmed.to_string()));
+    }
+    if let Some(ev_rest) = attr_name.strip_prefix("data-signal-") {
+        let ev = to_camel_case(ev_rest);
+        if !ev.is_empty() {
+            return Some((ev, trimmed.to_string()));
+        }
+    }
+    if let Some(rest) = attr_name.strip_prefix("on") {
+        if rest.is_empty() || !rest.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+            return None;
+        }
+        let event = if is_component {
+            let mut chars = rest.chars();
+            let first = chars.next().unwrap().to_ascii_lowercase();
+            let mut ev = String::with_capacity(rest.len());
+            ev.push(first);
+            ev.push_str(chars.as_str());
+            ev
+        } else {
+            match rest {
+                "Click" | "Press" | "Pressed" => "press".to_string(),
+                "Change" => "change".to_string(),
+                "Input" => "input".to_string(),
+                "Submit" => "submit".to_string(),
+                _ => return None,
+            }
+        };
+        return Some((event, trimmed.to_string()));
+    }
+    None
 }
 
 pub(super) fn decode_html_entities(s: &str) -> String {

@@ -44,6 +44,7 @@ pub mod suggest;
 pub mod tokens_export;
 pub mod tree;
 pub mod typecheck;
+pub mod ui_manifest;
 
 pub use a2ui::{
     export_a2ui_catalog, export_a2ui_catalog_json, is_uax31_identifier, A2uiCatalogOptions,
@@ -169,8 +170,8 @@ pub use schema::{
     TargetSchemaRegistry, TextEdit, TriggerSchema,
 };
 pub use semantic::{
-    is_cross_paradigm_fallback, ContractCoverageEntry, ContractTargetStatus, FileLoader,
-    FsFileLoader, MemoryFileLoader, ParsedDocCache, PcGraph,
+    is_cross_paradigm_fallback, AliasFileLoader, ContractCoverageEntry, ContractTargetStatus,
+    FileLoader, FsFileLoader, MemoryFileLoader, ParsedDocCache, PcGraph,
 };
 pub use serialize::{format_source, serialize_document};
 pub use spec::{
@@ -180,6 +181,9 @@ pub use spec::{
 pub use suggest::{
     damerau_levenshtein, did_you_mean_suffix, format_available_list, suggest_closest,
     suggest_top_k,
+};
+pub use ui_manifest::{
+    emit_ui_manifest, emit_ui_manifest_json, emit_ui_manifest_with_sources, sha256_hex,
 };
 pub use tokens_export::{
     collect_exported_tokens, export_tokens, format_exported_tokens, ResolvedToken,

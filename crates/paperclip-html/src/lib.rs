@@ -9,13 +9,22 @@
 pub mod css;
 pub mod diff;
 pub mod dom;
+pub mod dom_bundle;
 pub mod engine;
 pub mod import;
 pub mod lens;
 pub mod lint;
 pub mod live;
+pub mod realtime;
 pub mod schema;
 pub mod style_model;
+
+/// Canonical pre-stripped, zero-dependency Paperclip Direct-DOM ES module runtime (`pc-dom.mjs`),
+/// bundled directly from `packages/pc-dom/src/index.ts`.
+///
+/// Hosts that bundle `.pc.dom.mjs` outputs can embed or serve this constant directly with zero
+/// TypeScript stripping and zero duplicate vendor copies.
+pub const PC_DOM_RUNTIME_JS: &str = include_str!("../runtime/pc-dom.mjs");
 
 pub use css::{
     emit_html_matrix_sheet, emit_html_preview, emit_html_preview_with, emit_react_dts,
@@ -31,11 +40,15 @@ pub use diff::{
     extract_root_tokens, format_css_rule, DomParityNode, HtmlPatch, PatchedHtmlState,
 };
 pub use dom::{dom_direct_setters, emit_dom_js, emit_dom_ts, DomCodegenOptions};
+pub use dom_bundle::{
+    compile_dom_graph, CompiledComponentInfo, CompiledDomGraph, DomBundleOptions, DomGraphCache,
+};
 pub use engine::{html_capabilities, HtmlTargetEngine};
 pub use import::{
-    import_css_tokens_to_pc, import_html_to_pc, ColorRoleHint, ComponentImportEntry,
-    ContractBinding, ImportDiagnostic, ImportOptions, ImportResult, ImportTarget, ProposedToken,
-    SnappedToken, StyleMixinCatalog, StyleMixinEntry, TokenCatalog, TokenEntry, TokenKind,
+    import_css_tokens_to_pc, import_html_to_pc, import_html_to_pc_streaming, ColorRoleHint,
+    ComponentImportEntry, ContractBinding, ImportDiagnostic, ImportOptions, ImportResult,
+    ImportTarget, KitImportContext, ProposedToken, SnappedToken, StyleMixinCatalog,
+    StyleMixinEntry, TokenCatalog, TokenEntry, TokenKind,
 };
 pub use lens::{
     apply_html_lens_three_way, apply_html_lens_three_way_for_path, apply_html_lens_to_pc,
@@ -44,6 +57,7 @@ pub use lens::{
     LensApplyResult, LensDiffSummary, LensOpsResult, LensProjection, LensThreeWayResult,
 };
 pub use lint::HtmlLinter;
-pub use live::{sanitize_live_css, HtmlLiveTarget};
+pub use live::{sanitize_live_css, DomLiveTarget, HtmlLiveTarget};
+pub use realtime::{RealtimeDomSession, RealtimeFrame};
 pub use schema::html_target_schema;
 pub use style_model::{HtmlStyleModel, HTML_INHERITABLE_PROPS, HTML_SHORTHAND_MAP};
