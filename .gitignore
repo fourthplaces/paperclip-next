@@ -2,3 +2,9 @@
 /packages/*/node_modules
 /packages/*/dist
 .DS_Store
+
+# Protozoa local runtime state (keep committed .protozoa/*.protozoa, steering/, memory/ tracked!)
+.protozoa/state/
+.protozoa/sandboxes/
+.protozoa/accepted/
+.protozoa/runtime/

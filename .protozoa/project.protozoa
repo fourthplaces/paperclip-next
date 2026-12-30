@@ -1,0 +1,36 @@
+project paperclip_next {
+  guide   "README.md"
+  guide   ".protozoa/steering/" (for: [work, review, ask, decide])
+  memory  ".protozoa/memory/"
+
+  adapter github_flywheel "github:fourthplaces/protozoa@main/adapters/github-flywheel.py"
+  priority [bug, architecture, structural, feature, polish]
+
+  owner core   -> ["crates/paperclip/**"]
+  owner html   -> ["crates/paperclip-html/**"]
+  owner native -> ["crates/paperclip-native/**"]
+  owner mount  -> ["crates/paperclip-mount/**"]
+  owner lsp    -> ["crates/paperclip-lsp/**"]
+  owner pc_dom -> ["packages/pc-dom/**"]
+  owner corpus -> ["examples/**", "fixtures/**", "docs/**"]
+  owner meta   -> ["Cargo.toml", "Cargo.lock", "README.md", ".github/**", ".gitignore"]
+
+  interface pc_core_api       (export, paths: ["crates/paperclip/src/**"], contract: "Public AST, parser, serializer, PcGraph, LiveSession/PatchTier, TargetSchema, and ui.manifest.v1; changes are additive or coordinated")
+  interface pc_dom_runtime    (export, paths: ["packages/pc-dom/src/**", "crates/paperclip-html/runtime/pc-dom.mjs"], contract: "pc-dom exports; regenerate crates/paperclip-html/runtime/pc-dom.mjs via `npm --prefix packages/pc-dom run build:runtime` whenever src changes")
+  interface html_compiler_api (export, paths: ["crates/paperclip-html/src/lib.rs", "crates/paperclip-html/src/dom_bundle.rs", "crates/paperclip-html/src/realtime.rs"], contract: "compile_dom_graph, DomBundleOptions, DomGraphCache, RealtimeDomSession, KitImportContext, HtmlPatch, and PC_DOM_RUNTIME_JS")
+  interface binding_evidence  (export, paths: ["crates/paperclip-mount/src/evidence.rs", "crates/paperclip-mount/src/lib.rs"], contract: "Stable binding.evidence.v1 JSON emitted from .pcm compilation")
+
+  check rust_workspace        "cargo test --release --workspace"
+  check cargo_clippy          "cargo clippy --workspace --all-targets -- -D warnings"
+  check pc_dom_tests          "npx --yes tsx --test packages/pc-dom/test/*.test.ts"
+  check pc_dom_bundle_exports "node --input-type=module -e 'import * as m from \"./crates/paperclip-html/runtime/pc-dom.mjs\"; for (const f of [\"tpl\",\"createSlot\",\"reconcileKeyed\",\"createPcmDomRuntime\",\"pcmCreateScrollport\"]) if (typeof m[f] !== \"function\") throw new Error(\"missing export: \" + f);'"
+
+  schedule nightly_workspace (every: 24h, run: "cargo test --release --workspace", kind: bug, taint: clean, timeout: 30m)
+  schedule runtime_drift     (every: 24h, run: "npm --prefix packages/pc-dom run build:runtime && git diff --exit-code crates/paperclip-html/runtime/pc-dom.mjs", kind: bug, taint: clean, timeout: 5m)
+  schedule clippy_sweep      (every: 168h, run: "cargo clippy --workspace --all-targets", kind: polish, taint: clean, timeout: 20m)
+
+  agent  [agy/gemini-4-neon-high@high, claude/opus@high, codex@high] (max_rework: 2, budget: { usd: 5, wall_time: 25m })
+  align  (rounds: 2, runners: [agy/gemini-4-neon-high@high, codex@high]) when kind(architecture | structural)
+  review [agy/gemini-4-neon-xhigh@xhigh, codex@high, claude:fresh] (panel: 2) when touches(owner | interface | independent)
+  gate   (decide) when new_principle | violates_is_not | rewrite | feature
+}
