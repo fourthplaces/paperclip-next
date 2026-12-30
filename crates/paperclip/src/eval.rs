@@ -831,8 +831,19 @@ pub fn eval_prop_triggers(
                         return false;
                     };
                     let val = graph.resolve_expr(file, &val);
-                    !matches!(val, Expr::Bool(false))
-                        && !matches!(&val, Expr::Keyword(k) if k == "null" || k == "none")
+                    match &val {
+                        Expr::Bool(b) => *b,
+                        Expr::Str(s) => !s.is_empty(),
+                        Expr::List(items) => !items.is_empty(),
+                        Expr::Number(n) => *n != 0.0,
+                        Expr::Measurement { value, unit }
+                            if !matches!(unit.as_str(), "deg" | "rad" | "turn") =>
+                        {
+                            *value != 0.0
+                        }
+                        Expr::Keyword(k) if k == "null" || k == "none" => false,
+                        _ => true,
+                    }
                 }
                 _ => false,
             })
@@ -1651,5 +1662,46 @@ mod hardening_tests {
             "div { ".repeat(200) + &"}".repeat(200)
         );
         assert!(crate::parser::parse_document(&nested_pc, "deep.pc").is_err());
+    }
+
+    #[test]
+    fn eval_prop_triggers_handles_empty_vs_non_empty_strings_lists_and_numbers() {
+        let src = r#"
+target html
+public component Row {
+  prop detail: string = ""
+  prop count: int = 0
+  prop tags: string[] = []
+  prop active: bool = false
+  variant hasDetail trigger { detail }
+  variant hasCount trigger { count }
+  variant hasTags trigger { tags }
+  variant isActive trigger { active }
+  render div root {}
+}
+"#;
+        let loader = crate::semantic::MemoryFileLoader::default().with_file("row.pc", src);
+        let graph = PcGraph::load("row.pc", &loader).expect("load row.pc");
+        let doc = graph.entry_doc().expect("entry doc");
+        let comp = &doc.components[0];
+
+        let mut empty_props = BTreeMap::new();
+        empty_props.insert("detail".to_string(), Expr::Str(String::new()));
+        empty_props.insert("count".to_string(), Expr::Number(0.0));
+        empty_props.insert("tags".to_string(), Expr::List(Vec::new()));
+        empty_props.insert("active".to_string(), Expr::Bool(false));
+        let active_empty = eval_derived_variants(&graph, "row.pc", comp, &empty_props);
+        assert!(active_empty.is_empty(), "empty/zero/false defaults must not activate derived variants: {active_empty:?}");
+
+        let mut filled_props = BTreeMap::new();
+        filled_props.insert("detail".to_string(), Expr::Str("Details".to_string()));
+        filled_props.insert("count".to_string(), Expr::Number(3.0));
+        filled_props.insert("tags".to_string(), Expr::List(vec![Expr::Str("a".to_string())]));
+        filled_props.insert("active".to_string(), Expr::Bool(true));
+        let active_filled = eval_derived_variants(&graph, "row.pc", comp, &filled_props);
+        assert!(active_filled.contains("hasDetail"));
+        assert!(active_filled.contains("hasCount"));
+        assert!(active_filled.contains("hasTags"));
+        assert!(active_filled.contains("isActive"));
     }
 }

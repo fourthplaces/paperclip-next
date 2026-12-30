@@ -19,37 +19,66 @@ impl<'a> SwiftCtx<'a> {
                         }
                         match atom {
                         TriggerAtom::Reference(r) => {
-                            let head = r.segments.first()?;
-                            let prop = comp.all_props().into_iter().find(|(_, p)| p.name == *head);
+                            if let Some(resolved) =
+                                resolve_trigger_ref_path(self.graph, file, comp, r)
+                            {
+                                let mut path_s = String::new();
+                                for (idx, seg) in r.segments.iter().enumerate() {
+                                    if idx > 0 {
+                                        let prev_opt = resolved
+                                            .segment_optional
+                                            .get(idx - 1)
+                                            .copied()
+                                            .unwrap_or(false);
+                                        path_s.push_str(if prev_opt { "?." } else { "." });
+                                    }
+                                    path_s.push_str(&escape_swift_ident(seg));
+                                }
+                                return Some(match resolved.kind {
+                                    TriggerRefKind::Bool => path_s,
+                                    TriggerRefKind::OptionalBool => format!("{path_s} == true"),
+                                    TriggerRefKind::OptionalPresence => format!("{path_s} != nil"),
+                                    TriggerRefKind::NonEmptyString
+                                    | TriggerRefKind::NonEmptyArray
+                                    | TriggerRefKind::SlotPresence { optional: false } => {
+                                        format!("!{path_s}.isEmpty")
+                                    }
+                                    TriggerRefKind::OptionalNonEmptyString
+                                    | TriggerRefKind::SlotPresence { optional: true } => {
+                                        format!("!({path_s} ?? \"\").isEmpty")
+                                    }
+                                    TriggerRefKind::OptionalNonEmptyArray => {
+                                        format!("!({path_s} ?? []).isEmpty")
+                                    }
+                                    TriggerRefKind::NonZeroNumber(_) => format!("{path_s} != 0"),
+                                    TriggerRefKind::OptionalNonZeroNumber(_) => {
+                                        format!("({path_s} ?? 0) != 0")
+                                    }
+                                    TriggerRefKind::AlwaysPresent => "true".to_string(),
+                                });
+                            }
+                            if r.segments.len() == 1 {
+                                if let Some(env_expr) = match r.segments[0].as_str() {
+                                    "highContrast" => Some("(_pcContrast == .increased)"),
+                                    "reducedTransparency" => Some("_pcReduceTransparency"),
+                                    "reducedMotion" | "reduced_motion" => Some("_pcReduceMotion"),
+                                    "rtl" => Some("(_pcLayoutDir == .rightToLeft)"),
+                                    "dark" => Some("(_pcColorScheme == .dark)"),
+                                    "light" => Some("(_pcColorScheme == .light)"),
+                                    "compact" => Some("(_pcViewport.width < 640)"),
+                                    "expanded" => Some("(_pcViewport.width >= 1024)"),
+                                    _ => None,
+                                } {
+                                    return Some(env_expr.to_string());
+                                }
+                            }
                             let path_s = r
                                 .segments
                                 .iter()
                                 .map(|s| escape_swift_ident(s))
                                 .collect::<Vec<_>>()
                                 .join(".");
-                            let is_bool = r.segments.len() == 1
-                                && prop.is_some_and(|(_, p)| {
-                                    matches!(
-                                        p.type_expr.as_ref(),
-                                        Some(TypeExpr::Primitive { primitive: PrimitiveType::Bool })
-                                    ) || matches!(
-                                        p.type_expr.as_ref(),
-                                        Some(TypeExpr::Optional { inner })
-                                            if matches!(
-                                                inner.as_ref(),
-                                                TypeExpr::Primitive { primitive: PrimitiveType::Bool }
-                                            )
-                                    ) || matches!(p.default.as_ref(), Some(Expr::Bool(_)))
-                                });
-                            if prop.is_some_and(|(_, p)| p.optional) {
-                                if is_bool {
-                                    Some(format!("{path_s} == true"))
-                                } else {
-                                    Some(format!("{path_s} != nil"))
-                                }
-                            } else {
-                                Some(path_s)
-                            }
+                            Some(path_s)
                         }
                         TriggerAtom::Compare { left, op, right } => {
                             let lhs = left
@@ -576,11 +605,14 @@ pub(in crate::swift) fn infer_swift_type_from_default(def: Option<&Expr>) -> Str
     match def {
         Some(Expr::Bool(_)) => "Bool".to_string(),
         Some(Expr::Number(_)) => "Double".to_string(),
-        Some(Expr::Measurement { unit, .. }) if matches!(unit.as_str(), "deg" | "rad") => {
+        Some(Expr::Measurement { unit, .. })
+            if matches!(unit.as_str(), "deg" | "rad" | "turn") =>
+        {
             "Angle".to_string()
         }
         Some(Expr::Measurement { .. }) => "CGFloat".to_string(),
         Some(Expr::HexColor(_)) => "Color".to_string(),
+        Some(Expr::List(_)) => "[String]".to_string(),
         _ => "String".to_string(),
     }
 }

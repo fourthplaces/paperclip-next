@@ -77,7 +77,10 @@ impl<'a> SwiftCtx<'a> {
             let pname = escape_swift_ident(&p.name);
             let base_ty = match &p.type_expr {
                 Some(te) => self.swift_type_for_expr(te),
-                None => infer_swift_type_from_default(p.default.as_ref()),
+                None => {
+                    let resolved_def = p.default.as_ref().map(|d| self.graph.resolve_expr(file, d));
+                    infer_swift_type_from_default(resolved_def.as_ref())
+                }
             };
             let full_ty = if p.optional && !base_ty.ends_with('?') {
                 format!("{base_ty}?")

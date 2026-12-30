@@ -15,9 +15,9 @@ use paperclip::lower::{
     collect_base_style_decls, collect_doc_tokens as doc_tokens, collect_doc_types as doc_types,
     collect_element_slots, collect_style_property_layers, expr_references_optional_prop,
     format_clean_number as format_num, index_discriminated_union_arms,
-    literal_union_strings as kt_literal_union_strings, parse_hex_rgba,
+    literal_union_strings as kt_literal_union_strings, parse_hex_rgba, resolve_trigger_ref_path,
     shared_discriminated_union_fields as find_shared_fields, to_pascal_case as pascal_case,
-    LoweredUnionArm,
+    LoweredUnionArm, TriggerRefKind,
 };
 use paperclip::semantic::PcGraph;
 use paperclip::serialize::format_expr;

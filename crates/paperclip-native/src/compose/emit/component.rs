@@ -49,11 +49,13 @@ impl<'a> ComposeCtx<'a> {
         let mut param_meta: Vec<(String, String, Option<String>)> = Vec::new();
         let mut params: Vec<String> = Vec::new();
         for (_, p) in comp.all_props() {
-            let base_ty = p
-                .type_expr
-                .as_ref()
-                .map(|te| self.kotlin_type(te))
-                .unwrap_or_else(|| "String".to_string());
+            let base_ty = match &p.type_expr {
+                Some(te) => self.kotlin_type(te),
+                None => {
+                    let resolved_def = p.default.as_ref().map(|d| self.graph.resolve_expr(file, d));
+                    infer_kotlin_type_from_default(resolved_def.as_ref())
+                }
+            };
             let full_ty = if p.optional && !base_ty.ends_with('?') {
                 format!("{base_ty}?")
             } else {
@@ -323,7 +325,7 @@ impl<'a> ComposeCtx<'a> {
         for v in &comp.variants {
             if is_compose_derived_variant(comp, v) {
                 if let VariantKind::Boolean { name, triggers } = &v.kind {
-                    let cond = kotlin_trigger_expr(comp, triggers);
+                    let cond = self.kotlin_trigger_expr(file, comp, triggers);
                     let pad = if needs_container_constraints { "        " } else { "    " };
                     out.push_str(&format!("{pad}val {name} = {cond}\n"));
                 }

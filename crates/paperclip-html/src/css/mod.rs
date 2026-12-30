@@ -329,6 +329,9 @@ pub struct LoweredComponent {
     /// derived triggers and member-path bindings).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resolved_prop_defaults: BTreeMap<String, Expr>,
+    /// Graph-resolved bare prop-path trigger metadata (shared single source of truth for React/DOM).
+    #[serde(skip)]
+    pub resolved_trigger_refs: BTreeMap<String, paperclip::lower::ResolvedTriggerRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<FrameBounds>,
     pub root: HtmlNode,
@@ -694,6 +697,7 @@ pub fn lower_html_css_with_options(
                     } else {
                         resolved_prop_defaults
                     },
+                    resolved_trigger_refs: BTreeMap::new(),
                     frame: extract_frame_bounds(comp.doc.as_ref()),
                     root: HtmlNode::MountedTarget {
                         virt_id: comp.id.clone(),
@@ -860,6 +864,32 @@ pub fn lower_html_css_with_options(
             collect_forwards(render_el, &mut signal_forwards);
         }
 
+        let mut resolved_trigger_refs = BTreeMap::new();
+        if !options.preview_mode {
+            for triggers in derived_variants
+                .values()
+                .chain(dynamic_var_guards.values())
+            {
+                for combo in triggers {
+                    for atom in combo {
+                        if let TriggerAtom::Reference(path) = atom {
+                            let key = path.display();
+                            if !resolved_trigger_refs.contains_key(&key) {
+                                if let Some(resolved) = paperclip::lower::resolve_trigger_ref_path(
+                                    graph,
+                                    &graph.entry,
+                                    comp,
+                                    path,
+                                ) {
+                                    resolved_trigger_refs.insert(key, resolved);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         components.push(LoweredComponent {
             name: comp.name.clone(),
             is_public: comp.is_public,
@@ -890,6 +920,7 @@ pub fn lower_html_css_with_options(
             } else {
                 resolved_prop_defaults
             },
+            resolved_trigger_refs,
             frame,
             root,
             root_class,
@@ -1367,7 +1398,7 @@ pub fn render_fonts_css(fonts: &[CompiledFont]) -> String {
 
 mod lower;
 mod preview_emit;
-mod react_emit;
+pub(crate) mod react_emit;
 mod style_values;
 #[cfg(test)]
 mod tests;

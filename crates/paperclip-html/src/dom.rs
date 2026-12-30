@@ -2078,7 +2078,7 @@ fn emit_component_class(
                 }
                 let cls = format!("v-{}", sanitize_ident(name));
                 if let Some(triggers) = comp.derived_variants.get(name) {
-                    let cond = triggers_to_js(triggers);
+                    let cond = triggers_to_js(comp, triggers);
                     out.push_str(&format!("    const _nv_{vi} = Boolean({cond});\n"));
                     if use_class_name {
                         out.push_str(&format!(
@@ -2133,7 +2133,7 @@ fn emit_component_class(
             let guard = comp
                 .dynamic_var_guards
                 .get(prop_path)
-                .map(|g| format!("!({}) || ", triggers_to_js(g)))
+                .map(|g| format!("!({}) || ", triggers_to_js(comp, g)))
                 .unwrap_or_default();
             let formatted = match fmt {
                 Some("len") => format!("_pcLen({acc})"),
@@ -2837,7 +2837,7 @@ fn collect_trigger_props(triggers: &[Vec<TriggerAtom>], out: &mut BTreeSet<Strin
     }
 }
 
-fn triggers_to_js(triggers: &[Vec<TriggerAtom>]) -> String {
+fn triggers_to_js(comp: &LoweredComponent, triggers: &[Vec<TriggerAtom>]) -> String {
     let mut or_parts = Vec::new();
     for combo in triggers {
         let mut and_parts = Vec::new();
@@ -2854,21 +2854,24 @@ fn triggers_to_js(triggers: &[Vec<TriggerAtom>]) -> String {
                         let lhs = if left.segments.len() == 1 {
                             format!("_lp_{}", sanitize_ident(head))
                         } else {
-                            format!("_lp_{}?.{}", sanitize_ident(head), left.segments[1..].join("."))
+                            format!(
+                                "_lp_{}?.{}",
+                                sanitize_ident(head),
+                                left.segments[1..].join("?.")
+                            )
                         };
                         and_parts.push(format!("({lhs} {ts_op} {rhs})"));
                     }
                 }
                 TriggerAtom::Reference(path) => {
-                    if let Some(head) = path.segments.first() {
-                        let lhs = if path.segments.len() == 1 {
-                            format!("_lp_{}", sanitize_ident(head))
-                        } else {
-                            format!("_lp_{}?.{}", sanitize_ident(head), path.segments[1..].join("."))
-                        };
-                        and_parts.push(format!(
-                            "({lhs} !== undefined && {lhs} !== null && {lhs} !== false)"
-                        ));
+                    if let Some(expr) = crate::css::react_emit::js_trigger_ref_expr(
+                        "_lp_",
+                        path,
+                        comp.resolved_trigger_refs.get(&path.display()),
+                        false,
+                        false,
+                    ) {
+                        and_parts.push(format!("({expr})"));
                     }
                 }
                 _ => {}
@@ -3321,8 +3324,143 @@ public component PricingCard {
 
         let dom_ts = emit_dom_ts(&out, &DomCodegenOptions::default());
         assert!(
-            dom_ts.contains("_lp_featured !== undefined && _lp_featured !== null && _lp_featured !== false"),
-            "pc-dom derived variant trigger must exclude false and null:\n{dom_ts}"
+            dom_ts.contains("_lp_featured === true") && dom_ts.contains("_lp_optFlag === true"),
+            "pc-dom boolean derived variant triggers must compare === true:\n{dom_ts}"
+        );
+        assert!(
+            dom_ts.contains("_lp_border !== undefined && _lp_border !== null && _lp_border !== false"),
+            "pc-dom optional object derived variant trigger must exclude false and null:\n{dom_ts}"
+        );
+    }
+
+    #[test]
+    fn string_prop_variant_triggers_check_non_empty_in_react_and_dom() {
+        let src = r##"
+target html
+public type Subtitle = string
+public type Leaf = {
+  title: string
+}
+public type CardMeta = {
+  subtitle: string
+  optLeaf?: Leaf
+}
+public component Row {
+  prop detail: string = ""
+  prop note?: string
+  prop count: int = 0
+  prop gap: length = 0px
+  prop sub: Subtitle
+  prop badge: slot
+  prop meta: CardMeta = { subtitle: "" }
+  prop optMeta?: CardMeta
+
+  variant hasDetail trigger { detail }
+  variant hasNote trigger { note }
+  variant hasCount trigger { count }
+  variant hasGap trigger { gap }
+  variant hasSub trigger { sub }
+  variant hasBadge trigger { badge }
+  variant hasMetaSub trigger { meta.subtitle }
+  variant hasNestedOptTitle trigger { meta.optLeaf.title }
+  variant hasOptMetaSub trigger { optMeta.subtitle }
+
+  render div root {
+    span words {
+      style { opacity: 0.5 }
+      style variant hasDetail { opacity: 1 }
+      text detail
+    }
+  }
+}
+"##;
+        let out = lower_single(src);
+        // Empty string / zero defaults must NOT activate variants on initial SSR/preview root!
+        if let HtmlNode::Element { ref class_name, .. } = out.components[0].root {
+            assert!(
+                !class_name.contains("v-hasDetail"),
+                "empty string default must not activate v-hasDetail: {class_name}"
+            );
+            assert!(
+                !class_name.contains("v-hasCount"),
+                "zero int default must not activate v-hasCount: {class_name}"
+            );
+            assert!(
+                !class_name.contains("v-hasGap"),
+                "zero length default must not activate v-hasGap: {class_name}"
+            );
+            assert!(
+                !class_name.contains("v-hasMetaSub"),
+                "empty record member default must not activate v-hasMetaSub: {class_name}"
+            );
+        }
+
+        let tsx = crate::css::emit_react_tsx(&out, "row.pc.css");
+        assert!(
+            tsx.contains("const _v_hasDetail = _p_detail !== \"\";"),
+            "plain string trigger in React must check !== \"\":\n{tsx}"
+        );
+        assert!(
+            tsx.contains("const _v_hasNote = _p_note !== undefined && _p_note !== null && _p_note !== \"\";"),
+            "optional string trigger in React must check presence and non-empty:\n{tsx}"
+        );
+        assert!(
+            tsx.contains("const _v_hasCount = _p_count !== 0;"),
+            "int trigger in React must check !== 0:\n{tsx}"
+        );
+        assert!(
+            tsx.contains("parseFloat(_p_gap) !== 0"),
+            "length trigger in React must treat \"0px\" as zero:\n{tsx}"
+        );
+        assert!(
+            tsx.contains("const _v_hasSub = _p_sub !== \"\";"),
+            "named string alias trigger in React must check !== \"\":\n{tsx}"
+        );
+        assert!(
+            tsx.contains("const _v_hasBadge = _p_badge !== undefined && _p_badge !== null && (_p_badge as unknown) !== false && _p_badge !== \"\";"),
+            "slot trigger in React must check null/undefined/false/empty:\n{tsx}"
+        );
+        assert!(
+            tsx.contains("const _v_hasMetaSub = _p_meta.subtitle !== \"\";"),
+            "multi-segment string member trigger in React must check !== \"\":\n{tsx}"
+        );
+        assert!(
+            tsx.contains("const _v_hasNestedOptTitle = _p_meta.optLeaf?.title !== undefined && _p_meta.optLeaf?.title !== null && _p_meta.optLeaf?.title !== \"\";"),
+            "3-segment optional member trigger in React must use safe ?. and check !== \"\":\n{tsx}"
+        );
+        assert!(
+            tsx.contains("const _v_hasOptMetaSub = _p_optMeta?.subtitle !== undefined && _p_optMeta?.subtitle !== null && _p_optMeta?.subtitle !== \"\";"),
+            "optional parent member trigger in React must check !== \"\":\n{tsx}"
+        );
+
+        let dom_ts = emit_dom_ts(&out, &DomCodegenOptions::default());
+        assert!(
+            dom_ts.contains("_lp_detail !== \"\""),
+            "plain string trigger in pc-dom must exclude empty string:\n{dom_ts}"
+        );
+        assert!(
+            dom_ts.contains("_lp_note !== undefined && _lp_note !== null && _lp_note !== \"\""),
+            "optional string trigger in pc-dom must exclude empty string:\n{dom_ts}"
+        );
+        assert!(
+            dom_ts.contains("_lp_count !== 0"),
+            "int trigger in pc-dom must exclude 0:\n{dom_ts}"
+        );
+        assert!(
+            dom_ts.contains("parseFloat(_lp_gap) !== 0"),
+            "length trigger in pc-dom must exclude \"0px\":\n{dom_ts}"
+        );
+        assert!(
+            dom_ts.contains("_lp_sub !== \"\""),
+            "named string alias trigger in pc-dom must exclude empty string:\n{dom_ts}"
+        );
+        assert!(
+            dom_ts.contains("_lp_meta?.subtitle !== \"\""),
+            "multi-segment string member trigger in pc-dom must exclude empty string:\n{dom_ts}"
+        );
+        assert!(
+            dom_ts.contains("_lp_meta?.optLeaf?.title !== \"\""),
+            "3-segment optional member trigger in pc-dom must use safe ?. and exclude empty string:\n{dom_ts}"
         );
     }
 }

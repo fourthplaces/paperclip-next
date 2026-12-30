@@ -217,8 +217,20 @@ impl<'a> ComposeCtx<'a> {
         match expr {
             Expr::Bool(b) => b.to_string(),
             Expr::Number(n) => format!("{}f", format_num(*n)),
+            Expr::Measurement { value, unit }
+                if matches!(unit.as_str(), "deg" | "rad" | "turn") =>
+            {
+                format!("{}f", format_num(*value))
+            }
             Expr::Measurement { value, .. } => format!("{}.dp", format_num(*value)),
             Expr::HexColor(_) => kotlin_color_literal(expr),
+            Expr::List(items) => {
+                let inner: Vec<String> = items
+                    .iter()
+                    .map(|it| self.kotlin_expr(file, it, None))
+                    .collect();
+                format!("listOf({})", inner.join(", "))
+            }
             Expr::Str(s) | Expr::Keyword(s) => format!("\"{}\"", escape_kotlin_str(s)),
             other => format!("\"{}\"", escape_kotlin_str(&format_expr(other))),
         }
@@ -464,73 +476,116 @@ pub(in crate::compose) fn kotlin_color_literal(expr: &Expr) -> String {
     )
 }
 
-pub(in crate::compose) fn kotlin_trigger_expr(comp: &ComponentDecl, triggers: &[Vec<TriggerAtom>]) -> String {
-    let or_parts: Vec<String> = triggers
-        .iter()
-        .filter_map(|g| {
-            let and_parts: Vec<String> = g
-                .iter()
-                .filter_map(|a| {
-                    if let Some(uq) = paperclip::parse_universal_query_atom(a) {
-                        return Some(universal_query_to_kotlin_expr(&uq));
-                    }
-                    match a {
-                    TriggerAtom::Reference(r) => {
-                        let head = r.segments.first()?;
-                        let prop = comp
-                            .all_props()
-                            .into_iter()
-                            .find(|(_, p)| p.name == *head);
-                        let is_opt = prop.is_some_and(|(_, p)| p.optional);
-                        let is_bool = r.segments.len() == 1
-                            && prop.is_some_and(|(_, p)| {
-                                matches!(
-                                    p.type_expr.as_ref(),
-                                    Some(TypeExpr::Primitive { primitive: PrimitiveType::Bool })
-                                ) || matches!(
-                                    p.type_expr.as_ref(),
-                                    Some(TypeExpr::Optional { inner })
-                                        if matches!(
-                                            inner.as_ref(),
-                                            TypeExpr::Primitive { primitive: PrimitiveType::Bool }
-                                        )
-                                ) || matches!(p.default.as_ref(), Some(Expr::Bool(_)))
-                            });
-                        let p = r.segments.join(".");
-                        Some(if is_opt {
-                            if is_bool {
-                                format!("{p} == true")
-                            } else {
-                                format!("{p} != null")
+impl<'a> ComposeCtx<'a> {
+    pub(in crate::compose) fn kotlin_trigger_expr(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        triggers: &[Vec<TriggerAtom>],
+    ) -> String {
+        let or_parts: Vec<String> = triggers
+            .iter()
+            .filter_map(|g| {
+                let and_parts: Vec<String> = g
+                    .iter()
+                    .filter_map(|a| {
+                        if let Some(uq) = paperclip::parse_universal_query_atom(a) {
+                            return Some(universal_query_to_kotlin_expr(&uq));
+                        }
+                        match a {
+                            TriggerAtom::Reference(r) => {
+                                if let Some(resolved) =
+                                    resolve_trigger_ref_path(self.graph, file, comp, r)
+                                {
+                                    let mut p = String::new();
+                                    let mut seen_opt = false;
+                                    for (idx, seg) in r.segments.iter().enumerate() {
+                                        if idx > 0 {
+                                            seen_opt |= resolved
+                                                .segment_optional
+                                                .get(idx - 1)
+                                                .copied()
+                                                .unwrap_or(false);
+                                            p.push_str(if seen_opt { "?." } else { "." });
+                                        }
+                                        p.push_str(seg);
+                                    }
+                                    return Some(match resolved.kind {
+                                        TriggerRefKind::Bool => p,
+                                        TriggerRefKind::OptionalBool => format!("{p} == true"),
+                                        TriggerRefKind::OptionalPresence => format!("{p} != null"),
+                                        TriggerRefKind::NonEmptyString
+                                        | TriggerRefKind::NonEmptyArray
+                                        | TriggerRefKind::SlotPresence { optional: false } => {
+                                            format!("{p}.isNotEmpty()")
+                                        }
+                                        TriggerRefKind::OptionalNonEmptyString
+                                        | TriggerRefKind::OptionalNonEmptyArray
+                                        | TriggerRefKind::SlotPresence { optional: true } => {
+                                            format!("!{p}.isNullOrEmpty()")
+                                        }
+                                        TriggerRefKind::NonZeroNumber(prim) => match prim {
+                                            PrimitiveType::Int => format!("{p} != 0"),
+                                            PrimitiveType::Seed => format!("{p} != 0L"),
+                                            PrimitiveType::Length => format!("{p} != 0.dp"),
+                                            _ => format!("{p} != 0f"),
+                                        },
+                                        TriggerRefKind::OptionalNonZeroNumber(prim) => match prim {
+                                            PrimitiveType::Int => format!("({p} ?: 0) != 0"),
+                                            PrimitiveType::Seed => format!("({p} ?: 0L) != 0L"),
+                                            PrimitiveType::Length => {
+                                                format!("({p} ?: 0.dp) != 0.dp")
+                                            }
+                                            _ => format!("({p} ?: 0f) != 0f"),
+                                        },
+                                        TriggerRefKind::AlwaysPresent => "true".to_string(),
+                                    });
+                                }
+                                Some(r.segments.join("."))
                             }
-                        } else {
-                            p
-                        })
-                    }
-                    TriggerAtom::Compare { left, op, right } => {
-                        let op_s = op.as_str();
-                        let rhs = match right {
-                            Expr::Str(s) | Expr::Keyword(s) => format!("\"{}\"", escape_kotlin_str(s)),
-                            Expr::Number(n) => format_num(*n),
-                            other => format_expr(other),
-                        };
-                        Some(format!("{} {op_s} {rhs}", left.segments.join(".")))
-                    }
-                    _ => None,
-                    }
-                })
-                .collect();
-            if and_parts.is_empty() {
-                None
-            } else {
-                Some(and_parts.join(" && "))
-            }
-        })
-        .collect();
-    if or_parts.is_empty() {
-        "false".to_string()
-    } else {
-        or_parts.join(" || ")
+                            TriggerAtom::Compare { left, op, right } => {
+                                let op_s = op.as_str();
+                                let rhs = match right {
+                                    Expr::Str(s) | Expr::Keyword(s) => {
+                                        format!("\"{}\"", escape_kotlin_str(s))
+                                    }
+                                    Expr::Number(n) => format_num(*n),
+                                    other => format_expr(other),
+                                };
+                                Some(format!("{} {op_s} {rhs}", left.segments.join(".")))
+                            }
+                            _ => None,
+                        }
+                    })
+                    .collect();
+                if and_parts.is_empty() {
+                    None
+                } else {
+                    Some(and_parts.join(" && "))
+                }
+            })
+            .collect();
+        if or_parts.is_empty() {
+            "false".to_string()
+        } else {
+            or_parts.join(" || ")
+        }
+    }
+}
+
+pub(in crate::compose) fn infer_kotlin_type_from_default(def: Option<&Expr>) -> String {
+    match def {
+        Some(Expr::Bool(_)) => "Boolean".to_string(),
+        Some(Expr::Number(_)) => "Float".to_string(),
+        Some(Expr::Measurement { unit, .. })
+            if matches!(unit.as_str(), "deg" | "rad" | "turn") =>
+        {
+            "Float".to_string()
+        }
+        Some(Expr::Measurement { .. }) => "Dp".to_string(),
+        Some(Expr::HexColor(_)) => "Color".to_string(),
+        Some(Expr::List(_)) => "List<String>".to_string(),
+        _ => "String".to_string(),
     }
 }
 
