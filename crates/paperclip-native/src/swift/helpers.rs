@@ -131,6 +131,17 @@ pub(super) fn scan_swift_env_needs_inner(
     }
 }
 
+fn swift_os_bool_expr(condition: &str, when_true: bool) -> String {
+    let (then_val, else_val) = if when_true {
+        ("true", "false")
+    } else {
+        ("false", "true")
+    };
+    format!(
+        "({{ () -> Bool in\n        #if {condition}\n        return {then_val}\n        #else\n        return {else_val}\n        #endif\n    }}())"
+    )
+}
+
 pub(super) fn universal_query_to_swift_expr(uq: &paperclip::UniversalQuery) -> String {
     match uq {
         paperclip::UniversalQuery::ViewportWidth { op, value_px } => {
@@ -193,20 +204,13 @@ pub(super) fn universal_query_to_swift_expr(uq: &paperclip::UniversalQuery) -> S
                 "(_pcLayoutDir == .leftToRight)".to_string()
             }
         }
-        paperclip::UniversalQuery::InputPointer(p) => {
-            if p == "coarse" {
-                "({ #if os(iOS)\n return true\n #else\n return false\n #endif }())".to_string()
-            } else {
-                "({ #if os(macOS)\n return true\n #else\n return false\n #endif }())".to_string()
-            }
-        }
-        paperclip::UniversalQuery::InputHover(can) => {
-            if *can {
-                "({ #if os(macOS)\n return true\n #else\n return false\n #endif }())".to_string()
-            } else {
-                "({ #if os(iOS)\n return true\n #else\n return false\n #endif }())".to_string()
-            }
-        }
+        paperclip::UniversalQuery::InputPointer(p) => match p.as_str() {
+            "coarse" => swift_os_bool_expr("os(iOS)", true),
+            "fine" => swift_os_bool_expr("os(macOS)", true),
+            "none" => swift_os_bool_expr("os(tvOS) || os(watchOS)", true),
+            _ => "false".to_string(),
+        },
+        paperclip::UniversalQuery::InputHover(can) => swift_os_bool_expr("os(macOS)", *can),
     }
 }
 

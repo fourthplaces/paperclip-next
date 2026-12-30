@@ -4,6 +4,42 @@ mod motion_tests {
     use super::*;
     use paperclip::MemoryFileLoader;
 
+    #[cfg(target_os = "macos")]
+    fn assert_swiftc_typechecks(temp_name: &str, swift: &str) {
+        let tmp = std::env::temp_dir().join(format!("{}_{temp_name}", std::process::id()));
+        std::fs::write(&tmp, swift).expect("write temp swift file");
+        let sdk_out = std::process::Command::new("xcrun")
+            .args(["--show-sdk-path"])
+            .output();
+        if let Ok(sdk) = sdk_out {
+            if sdk.status.success() {
+                let sdk_path = String::from_utf8_lossy(&sdk.stdout).trim().to_string();
+                let status = std::process::Command::new("swiftc")
+                    .args([
+                        "-typecheck",
+                        "-swift-version",
+                        "6",
+                        "-sdk",
+                        &sdk_path,
+                        tmp.to_str().unwrap(),
+                    ])
+                    .output()
+                    .expect("run swiftc");
+                let _ = std::fs::remove_file(&tmp);
+                assert!(
+                    status.status.success(),
+                    "Generated SwiftUI failed `swiftc -typecheck -swift-version 6`!\nstderr:\n{}\n\nGenerated Swift:\n{swift}",
+                    String::from_utf8_lossy(&status.stderr)
+                );
+                return;
+            }
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn assert_swiftc_typechecks(_temp_name: &str, _swift: &str) {}
+
     #[test]
     fn swiftui_emits_distinct_viewbuilder_params_for_multi_named_slots() {
         let src = r#"
@@ -234,29 +270,7 @@ public component PingPongBadge {
         );
 
         // 5. Real Apple `swiftc -typecheck` verification on macOS when Xcode SDK is available!
-        #[cfg(target_os = "macos")]
-        {
-            let tmp = std::env::temp_dir().join("dotwork_swiftui_motion_proof.swift");
-            std::fs::write(&tmp, swift).expect("write temp swift file");
-            let sdk_out = std::process::Command::new("xcrun")
-                .args(["--show-sdk-path"])
-                .output();
-            if let Ok(sdk) = sdk_out {
-                if sdk.status.success() {
-                    let sdk_path = String::from_utf8_lossy(&sdk.stdout).trim().to_string();
-                    let status = std::process::Command::new("swiftc")
-                        .args(["-typecheck", "-sdk", &sdk_path, tmp.to_str().unwrap()])
-                        .output()
-                        .expect("run swiftc");
-                    let _ = std::fs::remove_file(&tmp);
-                    assert!(
-                        status.status.success(),
-                        "Generated SwiftUI motion failed `swiftc -typecheck`!\nstderr:\n{}\n\nGenerated Swift:\n{swift}",
-                        String::from_utf8_lossy(&status.stderr)
-                    );
-                }
-            }
-        }
+        assert_swiftc_typechecks("dotwork_swiftui_motion_proof.swift", swift);
     }
 
     #[test]
@@ -444,6 +458,108 @@ public component SearchRow {
         assert!(out.swift.contains(".onTapGesture { onRowTapped?() }"), "Container tap missing:\n{}", out.swift);
         // Should NOT synthesize duplicate legacy interaction params when explicit `on ... -> ...` is present
         assert!(!out.swift.contains("onDelBtn"), "must not emit duplicate legacy button callback:\n{}", out.swift);
+    }
+
+    #[test]
+    fn swiftui_emits_valid_multiline_directives_for_input_pointer_and_hover_variants() {
+        let src = r#"
+target swiftui
+
+public component Row {
+  prop title: string = "Hello"
+  variant finePointer trigger { input.pointer == "fine" }
+  variant coarsePointer trigger { input.pointer == "coarse" }
+  variant noPointer trigger { input.pointer == "none" }
+  variant canHover trigger { input.hover == true }
+  variant hoverShorthand trigger { input.hover }
+  variant noHover trigger { input.hover == false }
+  variant notHoverable trigger { input.hover != true }
+  variant desktopMouse trigger { input.pointer == "fine" + input.hover == true }
+  variant touchOrNoHover trigger { input.pointer == "coarse", input.hover == false }
+
+  render VStack root {
+    style { padding: 16px }
+    style variant finePointer { padding: 8px }
+    style variant coarsePointer { padding: 20px }
+    style variant noPointer { opacity: 0.5 }
+    style variant canHover { opacity: 0.95 }
+    style variant noHover { opacity: 1.0 }
+    style variant notHoverable { opacity: 0.9 }
+    style variant desktopMouse { width: 320px }
+    style variant touchOrNoHover { width: 280px }
+    Text words { text title }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("row.pc", src);
+        let graph = PcGraph::load("row.pc", &loader).expect("load row.pc");
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile swiftui");
+        let swift = &out.swift;
+
+        // Every `#if`, `#else`, and `#endif` directive must occupy its own line so `swiftc`
+        // never rejects them with "extra tokens following conditional compilation directive".
+        let mut if_count = 0usize;
+        let mut else_count = 0usize;
+        let mut endif_count = 0usize;
+        for line in swift.lines() {
+            let trimmed = line.trim();
+            if trimmed.contains("#if") {
+                assert!(
+                    trimmed.starts_with("#if "),
+                    "tokens before `#if` on line: {line:?}\n{swift}"
+                );
+                assert!(
+                    !trimmed.contains('{') && !trimmed.contains('}'),
+                    "extra tokens on `#if` line: {line:?}\n{swift}"
+                );
+                if_count += 1;
+            }
+            if trimmed.contains("#else") {
+                assert_eq!(
+                    trimmed, "#else",
+                    "extra tokens on `#else` line: {line:?}\n{swift}"
+                );
+                else_count += 1;
+            }
+            if trimmed.contains("#endif") {
+                assert_eq!(
+                    trimmed, "#endif",
+                    "extra tokens on `#endif` line: {line:?}\n{swift}"
+                );
+                endif_count += 1;
+            }
+        }
+        assert_eq!(if_count, 11, "expected 11 #if directives:\n{swift}");
+        assert_eq!(else_count, 11, "expected 11 #else directives:\n{swift}");
+        assert_eq!(endif_count, 11, "expected 11 #endif directives:\n{swift}");
+        assert_eq!(swift.matches("#if os(macOS)").count(), 8, "{swift}");
+        assert_eq!(swift.matches("#if os(iOS)").count(), 2, "{swift}");
+        assert_eq!(swift.matches("#if os(tvOS) || os(watchOS)").count(), 1, "{swift}");
+        assert!(swift.contains("private var finePointer: Bool"), "{swift}");
+        assert!(swift.contains("private var coarsePointer: Bool"), "{swift}");
+        assert!(swift.contains("private var noPointer: Bool"), "{swift}");
+        assert!(swift.contains("private var canHover: Bool"), "{swift}");
+        assert!(swift.contains("private var hoverShorthand: Bool"), "{swift}");
+        assert!(swift.contains("private var noHover: Bool"), "{swift}");
+        assert!(swift.contains("private var notHoverable: Bool"), "{swift}");
+        assert!(swift.contains("private var desktopMouse: Bool"), "{swift}");
+        assert!(swift.contains("private var touchOrNoHover: Bool"), "{swift}");
+        // `noHover` must be complementary to `canHover` (false on macOS, true elsewhere).
+        let no_hover_start = swift.find("private var noHover: Bool").expect("noHover");
+        let no_hover_slice = &swift[no_hover_start..no_hover_start + 160];
+        assert!(
+            no_hover_slice.contains("#if os(macOS)") && no_hover_slice.contains("return false"),
+            "noHover must return false on macOS:\n{no_hover_slice}"
+        );
+
+        assert_swiftc_typechecks("dotwork_swiftui_input_pointer_hover_proof.swift", swift);
     }
 }
 
