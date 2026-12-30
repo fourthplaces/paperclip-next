@@ -224,6 +224,7 @@ impl<'a> SwiftCtx<'a> {
         let typo = extract_typography(self.graph, file, &el.styles);
         let is_text_el = matches!(el.tag.as_str(), "Text" | "Label");
         let (typo_emitted_color, typo_emitted_font_size) = self.emit_swift_typography_modifiers(
+            file,
             comp,
             &typo,
             indent,
@@ -676,9 +677,161 @@ impl<'a> SwiftCtx<'a> {
         }
     }
 
+    fn swift_prop_ref_expr(comp: &ComponentDecl, expr: &Expr) -> Option<String> {
+        match expr {
+            Expr::Keyword(k) if comp.all_props().iter().any(|(_, p)| p.name == *k) => {
+                Some(escape_swift_ident(k))
+            }
+            Expr::Reference(r) if comp.all_props().iter().any(|(_, p)| p.name == r.segments[0]) => {
+                Some(
+                    r.segments
+                        .iter()
+                        .map(|s| escape_swift_ident(s))
+                        .collect::<Vec<_>>()
+                        .join("."),
+                )
+            }
+            _ => None,
+        }
+    }
+
+    fn swift_typed_prop_ref<'p>(
+        comp_file: &str,
+        decl: &crate::typography::ResolvedDecl<'_>,
+        prop_types: &'p BTreeMap<String, (Option<TypeExpr>, String)>,
+    ) -> Option<(String, &'p str)> {
+        if decl.file != comp_file {
+            return None;
+        }
+        let pname = match decl.expr {
+            Expr::Keyword(k) => k.as_str(),
+            Expr::Reference(r) if r.segments.len() == 1 => r.segments[0].as_str(),
+            _ => return None,
+        };
+        let (_, swift_ty) = prop_types.get(pname)?;
+        if swift_ty.ends_with('?') {
+            return None;
+        }
+        Some((escape_swift_ident(pname), swift_ty.as_str()))
+    }
+
+    fn swift_reactive_length_decl(
+        &self,
+        comp_file: &str,
+        decl: &crate::typography::ResolvedDecl<'_>,
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+    ) -> Option<String> {
+        if let Some((prop, swift_ty)) = Self::swift_typed_prop_ref(comp_file, decl, prop_types) {
+            return match swift_ty {
+                "CGFloat" => Some(prop),
+                "Double" | "Int" => Some(format!("CGFloat({prop})")),
+                _ => None,
+            };
+        }
+        let (sym, field_ty, is_reactive, _) =
+            self.resolve_swift_token_expr(&decl.file, decl.expr)?;
+        if !is_reactive {
+            return None;
+        }
+        if matches!(field_ty, Some("Double" | "Int")) {
+            Some(format!("CGFloat({sym})"))
+        } else {
+            Some(sym)
+        }
+    }
+
+    fn swift_reactive_font_weight_decl(
+        &self,
+        comp_file: &str,
+        decl: &crate::typography::ResolvedDecl<'_>,
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+    ) -> Option<String> {
+        if let Some((prop, swift_ty)) = Self::swift_typed_prop_ref(comp_file, decl, prop_types) {
+            if matches!(swift_ty, "Double" | "Int" | "CGFloat") {
+                self.uses_font_weight_helper.set(true);
+                return Some(format!("_pcFontWeight(Double({prop}))"));
+            }
+            return None;
+        }
+        let (sym, field_ty, is_reactive, is_overridden) =
+            self.resolve_swift_token_expr(&decl.file, decl.expr)?;
+        if !is_reactive || !is_overridden {
+            return None;
+        }
+        if matches!(field_ty, Some("Double" | "Int" | "CGFloat")) {
+            self.uses_font_weight_helper.set(true);
+            Some(format!("_pcFontWeight(Double({sym}))"))
+        } else {
+            None
+        }
+    }
+
+    /// Returns `(swift_string_expr, needs_dynamic_generic_dispatch)` when a font family should be
+    /// read dynamically at runtime.
+    fn swift_reactive_font_family_decl(
+        &self,
+        comp_file: &str,
+        decl: &crate::typography::ResolvedDecl<'_>,
+        family_lower: Option<&str>,
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+    ) -> Option<(String, bool)> {
+        if let Some((prop, swift_ty)) = Self::swift_typed_prop_ref(comp_file, decl, prop_types) {
+            if swift_ty == "String" {
+                return Some((prop, false));
+            }
+            return None;
+        }
+        let (tok_file, path, tok) = self.resolve_token_ref_in_expr(&decl.file, decl.expr)?;
+        let (sym, _, is_reactive, is_overridden) =
+            self.resolve_swift_token_expr(&decl.file, decl.expr)?;
+        if !is_reactive {
+            return None;
+        }
+        let is_overridden_generic = is_overridden
+            && self
+                .lookup_env_theme_field(&decl.file, &tok_file, &path, tok)
+                .is_some_and(|(env_info, field)| {
+                    env_info.overridden_generic_font_fields.contains(&field)
+                });
+        if is_overridden_generic {
+            self.uses_dynamic_font_helper.set(true);
+            return Some((sym, true));
+        }
+        // If a non-overridden theme token holds a CSS generic family keyword or comma-separated
+        // font stack, preserve SwiftUI's native `.system(..., design:)` / primary-family extraction.
+        if !is_overridden {
+            let is_generic = matches!(
+                family_lower,
+                Some(
+                    "monospace"
+                        | "ui-monospace"
+                        | "sf mono"
+                        | "menlo"
+                        | "courier"
+                        | "serif"
+                        | "ui-serif"
+                        | "georgia"
+                        | "new york"
+                        | "system-ui"
+                        | "sans-serif"
+                        | "-apple-system"
+                        | "sf pro"
+                )
+            );
+            let resolved = self.graph.resolve_expr(&decl.file, decl.expr);
+            let is_stack = matches!(resolved, Expr::Comma(_))
+                || resolved.as_str_like().is_some_and(|s| s.contains(','));
+            if is_generic || is_stack {
+                return None;
+            }
+        }
+        Some((sym, false))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::swift) fn emit_swift_typography_modifiers(
         &self,
+        comp_file: &str,
         comp: &ComponentDecl,
         typo: &ResolvedTypography<'_>,
         indent: usize,
@@ -707,17 +860,35 @@ impl<'a> SwiftCtx<'a> {
         };
 
         let mut emitted_font_size = false;
-        let weight_tok = typo.font_weight.map(swift_font_weight);
+        let reactive_weight_expr = typo
+            .font_weight_decl
+            .as_ref()
+            .and_then(|d| self.swift_reactive_font_weight_decl(comp_file, d, prop_types));
+        let weight_expr: Option<String> = reactive_weight_expr
+            .or_else(|| typo.font_weight.map(|w| swift_font_weight(w).to_string()));
         let family_lower = typo
             .font_family
             .as_deref()
             .map(|f| f.trim().to_ascii_lowercase());
+        let reactive_size_expr = typo
+            .font_size_decl
+            .as_ref()
+            .and_then(|d| self.swift_reactive_length_decl(comp_file, d, prop_types));
+        let base_size_expr: Option<String> = reactive_size_expr
+            .clone()
+            .or_else(|| typo.font_size_pt.map(format_num));
+        let size_expr_or_default = || {
+            wrap_size(base_size_expr.clone().unwrap_or_else(|| "14".to_string()))
+        };
+        let reactive_family = typo.font_family_decl.as_ref().and_then(|d| {
+            self.swift_reactive_font_family_decl(comp_file, d, family_lower.as_deref(), prop_types)
+        });
 
         // Dynamic Type first (`textStyle: "headline" | "body" | "largeTitle" ...`)
         if let Some(ref ts) = typo.text_style {
             if let Some(swift_ts) = swift_dynamic_text_style(ts) {
                 out.push_str(&format!("\n{pad}.font({swift_ts})"));
-                if let Some(w) = weight_tok {
+                if let Some(ref w) = weight_expr {
                     out.push_str(&format!("\n{pad}.fontWeight({w})"));
                 }
                 if let Some(ref des) = typo.font_design {
@@ -742,12 +913,31 @@ impl<'a> SwiftCtx<'a> {
                     out.push_str(&format!("\n{pad}.fontDesign(.serif)"));
                 }
             }
+        } else if let Some((ref fam_expr, use_dynamic_helper)) = reactive_family {
+            let sz = size_expr_or_default();
+            emitted_font_size = true;
+            if use_dynamic_helper {
+                if let Some(ref w) = weight_expr {
+                    out.push_str(&format!(
+                        "\n{pad}.font(_pcFont(family: {fam_expr}, size: {sz}, weight: {w}))"
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "\n{pad}.font(_pcFont(family: {fam_expr}, size: {sz}))"
+                    ));
+                }
+            } else {
+                out.push_str(&format!("\n{pad}.font(.custom({fam_expr}, size: {sz}))"));
+                if let Some(ref w) = weight_expr {
+                    out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                }
+            }
         } else {
             match family_lower.as_deref() {
                 Some("monospace" | "ui-monospace" | "sf mono" | "menlo" | "courier") => {
-                    let sz = wrap_size(format_num(typo.font_size_pt.unwrap_or(14.0)));
+                    let sz = size_expr_or_default();
                     emitted_font_size = true;
-                    if let Some(w) = weight_tok {
+                    if let Some(ref w) = weight_expr {
                         out.push_str(&format!(
                             "\n{pad}.font(.system(size: {sz}, weight: {w}, design: .monospaced))"
                         ));
@@ -758,9 +948,9 @@ impl<'a> SwiftCtx<'a> {
                     }
                 }
                 Some("serif" | "ui-serif" | "georgia" | "new york") => {
-                    let sz = wrap_size(format_num(typo.font_size_pt.unwrap_or(14.0)));
+                    let sz = size_expr_or_default();
                     emitted_font_size = true;
-                    if let Some(w) = weight_tok {
+                    if let Some(ref w) = weight_expr {
                         out.push_str(&format!(
                             "\n{pad}.font(.system(size: {sz}, weight: {w}, design: .serif))"
                         ));
@@ -771,28 +961,28 @@ impl<'a> SwiftCtx<'a> {
                     }
                 }
                 None | Some("system-ui" | "sans-serif" | "-apple-system" | "sf pro") => {
-                    if let Some(sz_val) = typo.font_size_pt {
-                        let sz = wrap_size(format_num(sz_val));
+                    if let Some(ref sz_base) = base_size_expr {
+                        let sz = wrap_size(sz_base.clone());
                         emitted_font_size = true;
-                        if let Some(w) = weight_tok {
+                        if let Some(ref w) = weight_expr {
                             out.push_str(&format!("\n{pad}.font(.system(size: {sz}, weight: {w}))"));
                         } else {
                             out.push_str(&format!("\n{pad}.font(.system(size: {sz}))"));
                         }
-                    } else if let Some(w) = weight_tok {
+                    } else if let Some(ref w) = weight_expr {
                         out.push_str(&format!("\n{pad}.fontWeight({w})"));
                     }
                 }
                 Some(_) => {
                     if let Some(ref fam) = typo.font_family {
-                        let sz = wrap_size(format_num(typo.font_size_pt.unwrap_or(14.0)));
+                        let sz = size_expr_or_default();
                         emitted_font_size = true;
                         out.push_str(&format!(
                             "\n{pad}.font(.custom(\"{}\", size: {sz}))",
                             escape_swift_str(fam)
                         ));
                     }
-                    if let Some(w) = weight_tok {
+                    if let Some(ref w) = weight_expr {
                         out.push_str(&format!("\n{pad}.fontWeight({w})"));
                     }
                 }
@@ -826,15 +1016,75 @@ impl<'a> SwiftCtx<'a> {
                 out.push_str(&format!("\n{pad}.strikethrough()"));
             }
         }
-        if let Some(ls) = typo.resolved_letter_spacing_pt() {
+        let reactive_ls_raw = typo
+            .letter_spacing_decl
+            .as_ref()
+            .and_then(|d| self.swift_reactive_length_decl(comp_file, d, prop_types));
+        let is_em_ls = matches!(typo.letter_spacing, Some((_, true)));
+        if let Some(ls_expr) = reactive_ls_raw {
+            if is_em_ls {
+                let sz_sub = reactive_size_expr.clone().unwrap_or_else(|| {
+                    format!("CGFloat({})", format_num(typo.font_size_pt.unwrap_or(14.0)))
+                });
+                out.push_str(&format!("\n{pad}.kerning(({ls_expr}) * ({sz_sub}))"));
+            } else {
+                out.push_str(&format!("\n{pad}.kerning({ls_expr})"));
+            }
+        } else if let Some((val, true)) = typo.letter_spacing {
+            if val.abs() > 1e-6 {
+                if let Some(ref sz_expr) = reactive_size_expr {
+                    out.push_str(&format!(
+                        "\n{pad}.kerning(({sz_expr}) * CGFloat({}))",
+                        format_num(val)
+                    ));
+                } else if let Some(ls) = typo.resolved_letter_spacing_pt() {
+                    out.push_str(&format!("\n{pad}.kerning({})", format_num(ls)));
+                }
+            }
+        } else if let Some(ls) = typo.resolved_letter_spacing_pt() {
             if ls.abs() > 1e-6 {
                 out.push_str(&format!("\n{pad}.kerning({})", format_num(ls)));
             }
         }
-        if let Some(lh_pt) = typo.resolved_line_height_pt() {
-            let base = typo.font_size_pt.unwrap_or(14.0);
-            let extra = ((lh_pt - base).max(0.0) * 100.0).round() / 100.0;
-            out.push_str(&format!("\n{pad}.lineSpacing({})", format_num(extra)));
+        let reactive_lh_raw = typo
+            .line_height_decl
+            .as_ref()
+            .and_then(|d| self.swift_reactive_length_decl(comp_file, d, prop_types));
+        let is_mult_lh = matches!(typo.line_height, Some((_, true)));
+        if let Some(lh_expr) = reactive_lh_raw {
+            let sz_sub = reactive_size_expr.clone().unwrap_or_else(|| {
+                format!("CGFloat({})", format_num(typo.font_size_pt.unwrap_or(14.0)))
+            });
+            if is_mult_lh {
+                out.push_str(&format!(
+                    "\n{pad}.lineSpacing(max(CGFloat(0), (({lh_expr}) - CGFloat(1)) * ({sz_sub})))"
+                ));
+            } else {
+                out.push_str(&format!(
+                    "\n{pad}.lineSpacing(max(CGFloat(0), ({lh_expr}) - ({sz_sub})))"
+                ));
+            }
+        } else if let Some((val, is_mult)) = typo.line_height {
+            if val > 0.0 {
+                if let Some(ref sz_expr) = reactive_size_expr {
+                    if is_mult {
+                        let factor = ((val - 1.0).max(0.0) * 100.0).round() / 100.0;
+                        out.push_str(&format!(
+                            "\n{pad}.lineSpacing(({sz_expr}) * CGFloat({}))",
+                            format_num(factor)
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "\n{pad}.lineSpacing(max(CGFloat(0), CGFloat({}) - ({sz_expr})))",
+                            format_num(val)
+                        ));
+                    }
+                } else if let Some(lh_pt) = typo.resolved_line_height_pt() {
+                    let base = typo.font_size_pt.unwrap_or(14.0);
+                    let extra = ((lh_pt - base).max(0.0) * 100.0).round() / 100.0;
+                    out.push_str(&format!("\n{pad}.lineSpacing({})", format_num(extra)));
+                }
+            }
         }
         if let Some(ref al) = typo.text_align {
             let swift_al = match al.as_str() {
@@ -931,9 +1181,19 @@ impl<'a> SwiftCtx<'a> {
         el: &'b ElementNode,
         aliases: &[&str],
     ) -> (Option<(String, &'b Expr)>, Vec<(Vec<Vec<String>>, String, &'b Expr)>) {
+        self.collect_flattened_style_layers_from_blocks(file, &el.styles, aliases)
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub(in crate::swift) fn collect_flattened_style_layers_from_blocks<'b>(
+        &'b self,
+        file: &str,
+        styles: &'b [StyleBlock],
+        aliases: &[&str],
+    ) -> (Option<(String, &'b Expr)>, Vec<(Vec<Vec<String>>, String, &'b Expr)>) {
         let mut base: Option<(String, &'b Expr)> = None;
         let mut overrides: Vec<(Vec<Vec<String>>, String, &'b Expr)> = Vec::new();
-        for sb in &el.styles {
+        for sb in styles {
             if sb.pseudo.is_some() || sb.global_target.is_some() {
                 continue;
             }
@@ -990,7 +1250,29 @@ impl<'a> SwiftCtx<'a> {
         fallback_if_no_base: &str,
         prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
     ) -> Option<String> {
-        let (base, overrides) = self.collect_flattened_style_layers(file, el, aliases);
+        self.swift_layered_style_expr_from_blocks(
+            file,
+            comp,
+            &el.styles,
+            aliases,
+            prim,
+            fallback_if_no_base,
+            prop_types,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::swift) fn swift_layered_style_expr_from_blocks(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        styles: &[StyleBlock],
+        aliases: &[&str],
+        prim: PrimitiveType,
+        fallback_if_no_base: &str,
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+    ) -> Option<String> {
+        let (base, overrides) = self.collect_flattened_style_layers_from_blocks(file, styles, aliases);
         let valid_overrides: Vec<(String, String)> = overrides
             .into_iter()
             .filter(|(_, _, v)| !expr_references_optional_prop(comp, v))
@@ -1209,18 +1491,10 @@ impl<'a> SwiftCtx<'a> {
         prim: PrimitiveType,
         _prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
     ) -> String {
-        match expr {
-            Expr::Keyword(k) if comp.all_props().iter().any(|(_, p)| p.name == *k) => {
-                escape_swift_ident(k)
-            }
-            Expr::Reference(r) if comp.all_props().iter().any(|(_, p)| p.name == r.segments[0]) => {
-                r.segments
-                    .iter()
-                    .map(|s| escape_swift_ident(s))
-                    .collect::<Vec<_>>()
-                    .join(".")
-            }
-            other => self.swift_expr_for_type(file, other, Some(&TypeExpr::Primitive { primitive: prim })),
+        if let Some(prop) = Self::swift_prop_ref_expr(comp, expr) {
+            prop
+        } else {
+            self.swift_expr_for_type(file, expr, Some(&TypeExpr::Primitive { primitive: prim }))
         }
     }
 

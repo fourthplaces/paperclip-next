@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use paperclip::ast::{Expr, StyleBlock};
+use paperclip::ast::{Expr, RefPath, StyleBlock};
 use paperclip::semantic::PcGraph;
 
 #[derive(Debug, Clone)]
@@ -28,12 +28,17 @@ pub(crate) struct ResolvedTypography<'a> {
     /// True when `fontVariantNumeric: tabular-nums` (emits `.monospacedDigit()` on SwiftUI).
     pub tabular_nums: bool,
     pub font_family: Option<String>,
+    pub font_family_decl: Option<ResolvedDecl<'a>>,
     pub font_size_pt: Option<f64>,
+    pub font_size_decl: Option<ResolvedDecl<'a>>,
     pub font_weight: Option<u16>,
+    pub font_weight_decl: Option<ResolvedDecl<'a>>,
     /// Line height as `(value, is_multiplier)`: unitless `< 6.0` is treated as multiplier, else px/pt.
     pub line_height: Option<(f64, bool)>,
+    pub line_height_decl: Option<ResolvedDecl<'a>>,
     /// Letter spacing as `(value, is_em)`: `em` values defer resolution until final inherited `font_size_pt`.
     pub letter_spacing: Option<(f64, bool)>,
+    pub letter_spacing_decl: Option<ResolvedDecl<'a>>,
     pub color: Option<ResolvedDecl<'a>>,
     pub text_align: Option<String>,
     /// Explicit italic state: `Some(true)` = italic, `Some(false)` = explicit normal reset, `None` = inherit.
@@ -50,10 +55,15 @@ impl<'a> ResolvedTypography<'a> {
             && self.font_design.is_none()
             && !self.tabular_nums
             && self.font_family.is_none()
+            && self.font_family_decl.is_none()
             && self.font_size_pt.is_none()
+            && self.font_size_decl.is_none()
             && self.font_weight.is_none()
+            && self.font_weight_decl.is_none()
             && self.line_height.is_none()
+            && self.line_height_decl.is_none()
             && self.letter_spacing.is_none()
+            && self.letter_spacing_decl.is_none()
             && self.color.is_none()
             && self.text_align.is_none()
             && self.italic.is_none()
@@ -70,10 +80,30 @@ impl<'a> ResolvedTypography<'a> {
             font_design: child.font_design.clone().or_else(|| self.font_design.clone()),
             tabular_nums: child.tabular_nums || self.tabular_nums,
             font_family: child.font_family.clone().or_else(|| self.font_family.clone()),
+            font_family_decl: child
+                .font_family_decl
+                .clone()
+                .or_else(|| self.font_family_decl.clone()),
             font_size_pt: child.font_size_pt.or(self.font_size_pt),
+            font_size_decl: child
+                .font_size_decl
+                .clone()
+                .or_else(|| self.font_size_decl.clone()),
             font_weight: child.font_weight.or(self.font_weight),
+            font_weight_decl: child
+                .font_weight_decl
+                .clone()
+                .or_else(|| self.font_weight_decl.clone()),
             line_height: child.line_height.or(self.line_height),
+            line_height_decl: child
+                .line_height_decl
+                .clone()
+                .or_else(|| self.line_height_decl.clone()),
             letter_spacing: child.letter_spacing.or(self.letter_spacing),
+            letter_spacing_decl: child
+                .letter_spacing_decl
+                .clone()
+                .or_else(|| self.letter_spacing_decl.clone()),
             color: child.color.clone().or_else(|| self.color.clone()),
             text_align: child.text_align.clone().or_else(|| self.text_align.clone()),
             italic: child.italic.or(self.italic),
@@ -123,7 +153,7 @@ pub(crate) fn extract_typography<'a>(
     let mut flat: BTreeMap<String, ResolvedDecl<'a>> = BTreeMap::new();
 
     for sb in styles {
-        if !sb.variant_combos.is_empty() || sb.pseudo.is_some() {
+        if !sb.variant_combos.is_empty() || sb.pseudo.is_some() || sb.global_target.is_some() {
             continue;
         }
         // Fresh per-block visited set so a mixin extended in a later style block still re-overrides
@@ -134,35 +164,57 @@ pub(crate) fn extract_typography<'a>(
 
     let mut out = ResolvedTypography::default();
 
-    // First unpack structured `font: { family, size, weight, lineHeight, letterSpacing }` map if present.
+    // First unpack structured `font: { family, size, weight, lineHeight, letterSpacing }` map if present,
+    // preserving each field's raw AST expression so reactive theme tokens stay symbolic.
     if let Some(font_decl) = flat.get("font") {
-        let resolved = graph.resolve_expr(&font_decl.file, font_decl.expr);
-        if let Expr::Map(entries) = resolved {
-            for (k, v) in &entries {
+        let (map_file, map_expr) = deref_token_expr(graph, &font_decl.file, font_decl.expr);
+        if let Expr::Map(entries) = map_expr {
+            for (k, v) in entries {
                 let norm = normalize_key(k);
+                let resolved_v = graph.resolve_expr(&map_file, v);
                 match norm.as_str() {
                     "family" => {
-                        if let Some(fam) = extract_primary_font_family(v) {
+                        out.font_family_decl = Some(ResolvedDecl {
+                            file: map_file.clone(),
+                            expr: v,
+                        });
+                        if let Some(fam) = extract_primary_font_family(&resolved_v) {
                             out.font_family = Some(fam);
                         }
                     }
                     "size" => {
-                        if let Some(sz) = parse_font_size_pt(v) {
+                        out.font_size_decl = Some(ResolvedDecl {
+                            file: map_file.clone(),
+                            expr: v,
+                        });
+                        if let Some(sz) = parse_font_size_pt(&resolved_v) {
                             out.font_size_pt = Some(sz);
                         }
                     }
                     "weight" => {
-                        if let Some(w) = parse_font_weight(v) {
+                        out.font_weight_decl = Some(ResolvedDecl {
+                            file: map_file.clone(),
+                            expr: v,
+                        });
+                        if let Some(w) = parse_font_weight(&resolved_v) {
                             out.font_weight = Some(w);
                         }
                     }
                     "line-height" => {
-                        if let Some(lh) = parse_line_height(v) {
+                        out.line_height_decl = Some(ResolvedDecl {
+                            file: map_file.clone(),
+                            expr: v,
+                        });
+                        if let Some(lh) = parse_line_height(&resolved_v) {
                             out.line_height = Some(lh);
                         }
                     }
                     "letter-spacing" => {
-                        if let Some(ls) = parse_letter_spacing(v) {
+                        out.letter_spacing_decl = Some(ResolvedDecl {
+                            file: map_file.clone(),
+                            expr: v,
+                        });
+                        if let Some(ls) = parse_letter_spacing(&resolved_v) {
                             out.letter_spacing = Some(ls);
                         }
                     }
@@ -196,30 +248,35 @@ pub(crate) fn extract_typography<'a>(
 
     // Explicit flat properties override structured `font` shorthand.
     if let Some(d) = flat.get("font-family") {
+        out.font_family_decl = Some(d.clone());
         let r = graph.resolve_expr(&d.file, d.expr);
         if let Some(fam) = extract_primary_font_family(&r) {
             out.font_family = Some(fam);
         }
     }
     if let Some(d) = flat.get("font-size") {
+        out.font_size_decl = Some(d.clone());
         let r = graph.resolve_expr(&d.file, d.expr);
         if let Some(sz) = parse_font_size_pt(&r) {
             out.font_size_pt = Some(sz);
         }
     }
     if let Some(d) = flat.get("font-weight") {
+        out.font_weight_decl = Some(d.clone());
         let r = graph.resolve_expr(&d.file, d.expr);
         if let Some(w) = parse_font_weight(&r) {
             out.font_weight = Some(w);
         }
     }
     if let Some(d) = flat.get("line-height") {
+        out.line_height_decl = Some(d.clone());
         let r = graph.resolve_expr(&d.file, d.expr);
         if let Some(lh) = parse_line_height(&r) {
             out.line_height = Some(lh);
         }
     }
     if let Some(d) = flat.get("letter-spacing") {
+        out.letter_spacing_decl = Some(d.clone());
         let r = graph.resolve_expr(&d.file, d.expr);
         if let Some(ls) = parse_letter_spacing(&r) {
             out.letter_spacing = Some(ls);
@@ -286,6 +343,28 @@ pub(crate) fn extract_typography<'a>(
     }
 
     out
+}
+
+fn deref_token_expr<'a>(
+    graph: &'a PcGraph,
+    file: &str,
+    expr: &'a Expr,
+) -> (String, &'a Expr) {
+    let mut cur_file = file.to_string();
+    let mut cur = expr;
+    for _ in 0..16 {
+        let path = match cur {
+            Expr::Var(p) | Expr::Reference(p) => p.clone(),
+            Expr::Keyword(k) => RefPath::single(k.as_str()),
+            _ => break,
+        };
+        let Some((next_file, tok)) = graph.resolve_token(&cur_file, &path) else {
+            break;
+        };
+        cur_file = next_file;
+        cur = &tok.value;
+    }
+    (cur_file, cur)
 }
 
 fn collect_block_decls<'a>(

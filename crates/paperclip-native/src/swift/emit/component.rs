@@ -633,6 +633,7 @@ impl<'a> SwiftCtx<'a> {
                 out.push_str(&format!("{pad}Text({text_expr})"));
                 let typo = extract_typography(self.graph, file, styles);
                 self.emit_swift_typography_modifiers(
+                    file,
                     comp,
                     &typo,
                     indent,
@@ -653,67 +654,88 @@ impl<'a> SwiftCtx<'a> {
                     .unwrap_or(false);
                 let (slot_param, _) = swift_slot_param_and_generic(name, is_multi);
                 out.push_str(&format!("{pad}{slot_param}()"));
+
+                // Ambient (untargeted) slot styles: color, full typography, accentColor.
+                // Share the same reactive token/layering pipeline as elements so imported and
+                // same-file variant tokens stay live at runtime.
+                let emitted_fg = if let Some(fg_s) = self.swift_layered_style_expr_from_blocks(
+                    file,
+                    comp,
+                    styles,
+                    &["color"],
+                    PrimitiveType::Color,
+                    "Color.primary",
+                    prop_types,
+                ) {
+                    out.push_str(&format!("\n{pad}    .foregroundStyle({fg_s})"));
+                    true
+                } else {
+                    false
+                };
+                let typo = extract_typography(self.graph, file, styles);
+                self.emit_swift_typography_modifiers(
+                    file,
+                    comp,
+                    &typo,
+                    indent + 1,
+                    prop_types,
+                    !emitted_fg,
+                    false,
+                    None,
+                    out,
+                );
+                if let Some(ac_s) = self.swift_layered_style_expr_from_blocks(
+                    file,
+                    comp,
+                    styles,
+                    &["accentColor", "accent-color"],
+                    PrimitiveType::Color,
+                    "Color.accentColor",
+                    prop_types,
+                ) {
+                    out.push_str(&format!("\n{pad}    .tint({ac_s})"));
+                }
+
+                // Targeted global control styles (`style global "Button" { ... }`, etc.),
+                // keeping raw AST expressions so theme tokens stay reactive at runtime.
                 for sb in styles {
-                    if !sb.variant_combos.is_empty() {
+                    if !sb.variant_combos.is_empty() || sb.global_target.is_none() {
                         continue;
                     }
-                    let flat = self.graph.flatten_style_block(file, sb);
+                    let mut raw_flat: BTreeMap<String, (String, &Expr)> = BTreeMap::new();
+                    let mut visited = BTreeSet::new();
+                    self.collect_flattened_raw_style_block(file, sb, &mut raw_flat, &mut visited);
+                    let color_prop = |keys: &[&str]| -> Option<String> {
+                        keys.iter()
+                            .find_map(|k| raw_flat.get(*k))
+                            .map(|(owner_f, expr)| {
+                                self.swift_style_value(
+                                    owner_f,
+                                    comp,
+                                    expr,
+                                    PrimitiveType::Color,
+                                    prop_types,
+                                )
+                            })
+                    };
+                    let str_prop = |keys: &[&str]| -> Option<String> {
+                        keys.iter()
+                            .find_map(|k| raw_flat.get(*k))
+                            .and_then(|(owner_f, expr)| {
+                                self.graph
+                                    .resolve_expr(owner_f, expr)
+                                    .as_str_like()
+                                    .map(str::to_string)
+                            })
+                    };
                     match sb.global_target.as_deref() {
-                        None => {
-                            if let Some(c) = flat.get("color") {
-                                let col = self.swift_style_value(
-                                    file,
-                                    comp,
-                                    c,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                );
-                                out.push_str(&format!("\n{pad}    .foregroundStyle({col})"));
-                            }
-                            if let Some(fs) = flat.get("fontSize").or_else(|| flat.get("font-size")) {
-                                let resolved = self.graph.resolve_expr(file, fs);
-                                if let Some(n) = resolved.as_f64() {
-                                    let weight_arg = flat
-                                        .get("fontWeight")
-                                        .or_else(|| flat.get("font-weight"))
-                                        .and_then(|fw| self.graph.resolve_expr(file, fw).as_f64())
-                                        .map(|w| format!(", weight: {}", swift_font_weight(w.round() as u16)))
-                                        .unwrap_or_default();
-                                    out.push_str(&format!(
-                                        "\n{pad}    .font(.system(size: {}{weight_arg}))",
-                                        format_num(n)
-                                    ));
-                                }
-                            }
-                            if let Some(ac) = flat.get("accentColor").or_else(|| flat.get("accent-color")) {
-                                let col = self.swift_style_value(
-                                    file,
-                                    comp,
-                                    ac,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                );
-                                out.push_str(&format!("\n{pad}    .tint({col})"));
-                            }
-                        }
                         Some("Button") => {
-                            if let Some(bg) = flat
-                                .get("background")
-                                .or_else(|| flat.get("backgroundColor"))
-                                .or_else(|| flat.get("color"))
-                            {
-                                let col = self.swift_style_value(
-                                    file,
-                                    comp,
-                                    bg,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                );
+                            if let Some(col) = color_prop(&["background", "backgroundColor", "color"]) {
                                 out.push_str(&format!("\n{pad}    .tint({col})"));
                             }
-                            if let Some(bs) = flat.get("buttonStyle") {
+                            if let Some((owner_f, bs)) = raw_flat.get("buttonStyle") {
                                 if let Some(se) = self.resolve_swift_button_style_expr(
-                                    file,
+                                    owner_f,
                                     comp,
                                     bs,
                                     sb.span.line,
@@ -724,18 +746,11 @@ impl<'a> SwiftCtx<'a> {
                             }
                         }
                         Some("TextField") => {
-                            if let Some(c) = flat.get("color").or_else(|| flat.get("accentColor")) {
-                                let col = self.swift_style_value(
-                                    file,
-                                    comp,
-                                    c,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                );
+                            if let Some(col) = color_prop(&["color", "accentColor"]) {
                                 out.push_str(&format!("\n{pad}    .tint({col})"));
                             }
-                            if let Some(ts) = flat.get("textFieldStyle").and_then(Expr::as_str_like) {
-                                let style_expr = match ts {
+                            if let Some(ts) = str_prop(&["textFieldStyle"]) {
+                                let style_expr = match ts.as_str() {
                                     "roundedBorder" => Some(".roundedBorder"),
                                     "plain" => Some(".plain"),
                                     _ => None,
@@ -746,22 +761,11 @@ impl<'a> SwiftCtx<'a> {
                             }
                         }
                         Some("Toggle") => {
-                            if let Some(c) = flat
-                                .get("color")
-                                .or_else(|| flat.get("background"))
-                                .or_else(|| flat.get("accentColor"))
-                            {
-                                let col = self.swift_style_value(
-                                    file,
-                                    comp,
-                                    c,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                );
+                            if let Some(col) = color_prop(&["color", "background", "accentColor"]) {
                                 out.push_str(&format!("\n{pad}    .tint({col})"));
                             }
-                            if let Some(ts) = flat.get("toggleStyle").and_then(Expr::as_str_like) {
-                                let style_expr = match ts {
+                            if let Some(ts) = str_prop(&["toggleStyle"]) {
+                                let style_expr = match ts.as_str() {
                                     "switch" => Some(".switch"),
                                     "button" => Some(".button"),
                                     _ => None,
@@ -772,18 +776,11 @@ impl<'a> SwiftCtx<'a> {
                             }
                         }
                         Some("Label") => {
-                            if let Some(c) = flat.get("color") {
-                                let col = self.swift_style_value(
-                                    file,
-                                    comp,
-                                    c,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                );
+                            if let Some(col) = color_prop(&["color"]) {
                                 out.push_str(&format!("\n{pad}    .foregroundStyle({col})"));
                             }
-                            if let Some(ls) = flat.get("labelStyle").and_then(Expr::as_str_like) {
-                                let style_expr = match ls {
+                            if let Some(ls) = str_prop(&["labelStyle"]) {
+                                let style_expr = match ls.as_str() {
                                     "titleOnly" => Some(".titleOnly"),
                                     "iconOnly" => Some(".iconOnly"),
                                     "titleAndIcon" => Some(".titleAndIcon"),
@@ -795,18 +792,11 @@ impl<'a> SwiftCtx<'a> {
                             }
                         }
                         Some("Picker") => {
-                            if let Some(c) = flat.get("color").or_else(|| flat.get("accentColor")) {
-                                let col = self.swift_style_value(
-                                    file,
-                                    comp,
-                                    c,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                );
+                            if let Some(col) = color_prop(&["color", "accentColor"]) {
                                 out.push_str(&format!("\n{pad}    .tint({col})"));
                             }
-                            if let Some(ps) = flat.get("pickerStyle").and_then(Expr::as_str_like) {
-                                let style_expr = match ps {
+                            if let Some(ps) = str_prop(&["pickerStyle"]) {
+                                let style_expr = match ps.as_str() {
                                     "menu" => Some(".menu"),
                                     "segmented" => Some(".segmented"),
                                     "inline" => Some(".inline"),
@@ -818,8 +808,8 @@ impl<'a> SwiftCtx<'a> {
                             }
                         }
                         Some("List") => {
-                            if let Some(ls) = flat.get("listStyle").and_then(Expr::as_str_like) {
-                                let style_expr = match ls {
+                            if let Some(ls) = str_prop(&["listStyle"]) {
+                                let style_expr = match ls.as_str() {
                                     "plain" => Some(".plain"),
                                     "inset" => Some(".inset"),
                                     "sidebar" => Some(".sidebar"),
@@ -829,32 +819,18 @@ impl<'a> SwiftCtx<'a> {
                                     out.push_str(&format!("\n{pad}    .listStyle({se})"));
                                 }
                             }
-                            if flat
-                                .get("background")
-                                .or_else(|| flat.get("backgroundColor"))
-                                .and_then(Expr::as_str_like)
+                            if str_prop(&["background", "backgroundColor"]).as_deref()
                                 == Some("transparent")
                             {
                                 out.push_str(&format!("\n{pad}    .scrollContentBackground(.hidden)"));
                             }
                         }
                         Some("ProgressView") => {
-                            if let Some(c) = flat
-                                .get("color")
-                                .or_else(|| flat.get("background"))
-                                .or_else(|| flat.get("accentColor"))
-                            {
-                                let col = self.swift_style_value(
-                                    file,
-                                    comp,
-                                    c,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                );
+                            if let Some(col) = color_prop(&["color", "background", "accentColor"]) {
                                 out.push_str(&format!("\n{pad}    .tint({col})"));
                             }
-                            if let Some(ps) = flat.get("progressViewStyle").and_then(Expr::as_str_like) {
-                                let style_expr = match ps {
+                            if let Some(ps) = str_prop(&["progressViewStyle"]) {
+                                let style_expr = match ps.as_str() {
                                     "circular" => Some(".circular"),
                                     "linear" => Some(".linear"),
                                     _ => None,
@@ -864,7 +840,7 @@ impl<'a> SwiftCtx<'a> {
                                 }
                             }
                         }
-                        Some(_) => {}
+                        None | Some(_) => {}
                     }
                 }
                 out.push('\n');
