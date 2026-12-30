@@ -411,7 +411,18 @@ impl<'a> SwiftCtx<'a> {
                 out.push_str(&format!("            {tr_mod}\n"));
             }
             out.push_str("        } else {\n");
-            self.emit_element_view(file, comp, render, 3, &prop_types, &override_surface, out);
+            let wrap_else_root = !motion_plan.transition_modifiers.is_empty()
+                && matches!(
+                    self.swift_display_visibility(file, comp, &render.styles),
+                    SwiftDisplayVisibility::Conditional(_)
+                );
+            if wrap_else_root {
+                out.push_str("            Group {\n");
+                self.emit_element_view(file, comp, render, 4, &prop_types, &override_surface, out);
+                out.push_str("            }\n");
+            } else {
+                self.emit_element_view(file, comp, render, 3, &prop_types, &override_surface, out);
+            }
             for tr_mod in &motion_plan.transition_modifiers {
                 out.push_str(&format!("            {tr_mod}\n"));
             }
@@ -420,7 +431,18 @@ impl<'a> SwiftCtx<'a> {
             if !motion_plan.element_bindings.is_empty() {
                 *self.current_motion.borrow_mut() = Some(motion_plan.clone());
             }
-            self.emit_element_view(file, comp, render, 2, &prop_types, &override_surface, out);
+            let wrap_root = (!motion_plan.transition_modifiers.is_empty() || env_needs.container)
+                && matches!(
+                    self.swift_display_visibility(file, comp, &render.styles),
+                    SwiftDisplayVisibility::Conditional(_)
+                );
+            if wrap_root {
+                out.push_str("        Group {\n");
+                self.emit_element_view(file, comp, render, 3, &prop_types, &override_surface, out);
+                out.push_str("        }\n");
+            } else {
+                self.emit_element_view(file, comp, render, 2, &prop_types, &override_surface, out);
+            }
             *self.current_motion.borrow_mut() = None;
             for tr_mod in &motion_plan.transition_modifiers {
                 out.push_str(&format!("        {tr_mod}\n"));
@@ -630,222 +652,263 @@ impl<'a> SwiftCtx<'a> {
                 } else {
                     raw_text_expr
                 };
-                out.push_str(&format!("{pad}Text({text_expr})"));
-                let typo = extract_typography(self.graph, file, styles);
-                self.emit_swift_typography_modifiers(
-                    file,
-                    comp,
-                    &typo,
-                    indent,
-                    prop_types,
-                    true,
-                    true,
-                    parent_override_field,
-                    out,
-                );
-                self.emit_node_tracking(file, id, false, indent, out);
-                out.push('\n');
+                let emit_text_body = |inner_indent: usize, buf: &mut String| {
+                    let inner_pad = "    ".repeat(inner_indent);
+                    buf.push_str(&format!("{inner_pad}Text({text_expr})"));
+                    let typo = extract_typography(self.graph, file, styles);
+                    self.emit_swift_typography_modifiers(
+                        file,
+                        comp,
+                        styles,
+                        &typo,
+                        inner_indent,
+                        prop_types,
+                        true,
+                        true,
+                        parent_override_field,
+                        buf,
+                    );
+                    self.emit_node_tracking(file, id, false, inner_indent, buf);
+                    buf.push('\n');
+                };
+                match self.swift_display_visibility(file, comp, styles) {
+                    SwiftDisplayVisibility::AlwaysVisible => emit_text_body(indent, out),
+                    SwiftDisplayVisibility::AlwaysHidden => {
+                        out.push_str(&format!("{pad}EmptyView()\n"));
+                    }
+                    SwiftDisplayVisibility::Conditional(cond) => {
+                        out.push_str(&format!("{pad}if {cond} {{\n"));
+                        emit_text_body(indent + 1, out);
+                        out.push_str(&format!("{pad}}}\n"));
+                    }
+                }
             }
             ChildNode::Slot { name, styles, .. } => {
-                let is_multi = comp
-                    .render
-                    .as_ref()
-                    .map(|r| collect_swift_slot_specs(r).len() > 1)
-                    .unwrap_or(false);
-                let (slot_param, _) = swift_slot_param_and_generic(name, is_multi);
-                out.push_str(&format!("{pad}{slot_param}()"));
-
-                // Ambient (untargeted) slot styles: color, full typography, accentColor.
-                // Share the same reactive token/layering pipeline as elements so imported and
-                // same-file variant tokens stay live at runtime.
-                let emitted_fg = if let Some(fg_s) = self.swift_layered_style_expr_from_blocks(
-                    file,
-                    comp,
-                    styles,
-                    &["color"],
-                    PrimitiveType::Color,
-                    "Color.primary",
-                    prop_types,
-                ) {
-                    out.push_str(&format!("\n{pad}    .foregroundStyle({fg_s})"));
-                    true
-                } else {
-                    false
-                };
-                let typo = extract_typography(self.graph, file, styles);
-                self.emit_swift_typography_modifiers(
-                    file,
-                    comp,
-                    &typo,
-                    indent + 1,
-                    prop_types,
-                    !emitted_fg,
-                    false,
-                    None,
-                    out,
-                );
-                if let Some(ac_s) = self.swift_layered_style_expr_from_blocks(
-                    file,
-                    comp,
-                    styles,
-                    &["accentColor", "accent-color"],
-                    PrimitiveType::Color,
-                    "Color.accentColor",
-                    prop_types,
-                ) {
-                    out.push_str(&format!("\n{pad}    .tint({ac_s})"));
-                }
-
-                // Targeted global control styles (`style global "Button" { ... }`, etc.),
-                // keeping raw AST expressions so theme tokens stay reactive at runtime.
-                for sb in styles {
-                    if !sb.variant_combos.is_empty() || sb.global_target.is_none() {
-                        continue;
+                match self.swift_display_visibility(file, comp, styles) {
+                    SwiftDisplayVisibility::AlwaysVisible => {
+                        self.emit_slot_view(file, comp, name, styles, indent, prop_types, out);
                     }
-                    let mut raw_flat: BTreeMap<String, (String, &Expr)> = BTreeMap::new();
-                    let mut visited = BTreeSet::new();
-                    self.collect_flattened_raw_style_block(file, sb, &mut raw_flat, &mut visited);
-                    let color_prop = |keys: &[&str]| -> Option<String> {
-                        keys.iter()
-                            .find_map(|k| raw_flat.get(*k))
-                            .map(|(owner_f, expr)| {
-                                self.swift_style_value(
-                                    owner_f,
-                                    comp,
-                                    expr,
-                                    PrimitiveType::Color,
-                                    prop_types,
-                                )
-                            })
-                    };
-                    let str_prop = |keys: &[&str]| -> Option<String> {
-                        keys.iter()
-                            .find_map(|k| raw_flat.get(*k))
-                            .and_then(|(owner_f, expr)| {
-                                self.graph
-                                    .resolve_expr(owner_f, expr)
-                                    .as_str_like()
-                                    .map(str::to_string)
-                            })
-                    };
-                    match sb.global_target.as_deref() {
-                        Some("Button") => {
-                            if let Some(col) = color_prop(&["background", "backgroundColor", "color"]) {
-                                out.push_str(&format!("\n{pad}    .tint({col})"));
-                            }
-                            if let Some((owner_f, bs)) = raw_flat.get("buttonStyle") {
-                                if let Some(se) = self.resolve_swift_button_style_expr(
-                                    owner_f,
-                                    comp,
-                                    bs,
-                                    sb.span.line,
-                                    "in `style global \"Button\"`",
-                                ) {
-                                    out.push_str(&format!("\n{pad}    .buttonStyle({se})"));
-                                }
-                            }
-                        }
-                        Some("TextField") => {
-                            if let Some(col) = color_prop(&["color", "accentColor"]) {
-                                out.push_str(&format!("\n{pad}    .tint({col})"));
-                            }
-                            if let Some(ts) = str_prop(&["textFieldStyle"]) {
-                                let style_expr = match ts.as_str() {
-                                    "roundedBorder" => Some(".roundedBorder"),
-                                    "plain" => Some(".plain"),
-                                    _ => None,
-                                };
-                                if let Some(se) = style_expr {
-                                    out.push_str(&format!("\n{pad}    .textFieldStyle({se})"));
-                                }
-                            }
-                        }
-                        Some("Toggle") => {
-                            if let Some(col) = color_prop(&["color", "background", "accentColor"]) {
-                                out.push_str(&format!("\n{pad}    .tint({col})"));
-                            }
-                            if let Some(ts) = str_prop(&["toggleStyle"]) {
-                                let style_expr = match ts.as_str() {
-                                    "switch" => Some(".switch"),
-                                    "button" => Some(".button"),
-                                    _ => None,
-                                };
-                                if let Some(se) = style_expr {
-                                    out.push_str(&format!("\n{pad}    .toggleStyle({se})"));
-                                }
-                            }
-                        }
-                        Some("Label") => {
-                            if let Some(col) = color_prop(&["color"]) {
-                                out.push_str(&format!("\n{pad}    .foregroundStyle({col})"));
-                            }
-                            if let Some(ls) = str_prop(&["labelStyle"]) {
-                                let style_expr = match ls.as_str() {
-                                    "titleOnly" => Some(".titleOnly"),
-                                    "iconOnly" => Some(".iconOnly"),
-                                    "titleAndIcon" => Some(".titleAndIcon"),
-                                    _ => None,
-                                };
-                                if let Some(se) = style_expr {
-                                    out.push_str(&format!("\n{pad}    .labelStyle({se})"));
-                                }
-                            }
-                        }
-                        Some("Picker") => {
-                            if let Some(col) = color_prop(&["color", "accentColor"]) {
-                                out.push_str(&format!("\n{pad}    .tint({col})"));
-                            }
-                            if let Some(ps) = str_prop(&["pickerStyle"]) {
-                                let style_expr = match ps.as_str() {
-                                    "menu" => Some(".menu"),
-                                    "segmented" => Some(".segmented"),
-                                    "inline" => Some(".inline"),
-                                    _ => None,
-                                };
-                                if let Some(se) = style_expr {
-                                    out.push_str(&format!("\n{pad}    .pickerStyle({se})"));
-                                }
-                            }
-                        }
-                        Some("List") => {
-                            if let Some(ls) = str_prop(&["listStyle"]) {
-                                let style_expr = match ls.as_str() {
-                                    "plain" => Some(".plain"),
-                                    "inset" => Some(".inset"),
-                                    "sidebar" => Some(".sidebar"),
-                                    _ => None,
-                                };
-                                if let Some(se) = style_expr {
-                                    out.push_str(&format!("\n{pad}    .listStyle({se})"));
-                                }
-                            }
-                            if str_prop(&["background", "backgroundColor"]).as_deref()
-                                == Some("transparent")
-                            {
-                                out.push_str(&format!("\n{pad}    .scrollContentBackground(.hidden)"));
-                            }
-                        }
-                        Some("ProgressView") => {
-                            if let Some(col) = color_prop(&["color", "background", "accentColor"]) {
-                                out.push_str(&format!("\n{pad}    .tint({col})"));
-                            }
-                            if let Some(ps) = str_prop(&["progressViewStyle"]) {
-                                let style_expr = match ps.as_str() {
-                                    "circular" => Some(".circular"),
-                                    "linear" => Some(".linear"),
-                                    _ => None,
-                                };
-                                if let Some(se) = style_expr {
-                                    out.push_str(&format!("\n{pad}    .progressViewStyle({se})"));
-                                }
-                            }
-                        }
-                        None | Some(_) => {}
+                    SwiftDisplayVisibility::AlwaysHidden => {
+                        out.push_str(&format!("{pad}EmptyView()\n"));
+                    }
+                    SwiftDisplayVisibility::Conditional(cond) => {
+                        out.push_str(&format!("{pad}if {cond} {{\n"));
+                        self.emit_slot_view(file, comp, name, styles, indent + 1, prop_types, out);
+                        out.push_str(&format!("{pad}}}\n"));
                     }
                 }
-                out.push('\n');
             }
             ChildNode::Insert { .. } => {}
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_slot_view(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        name: &str,
+        styles: &[StyleBlock],
+        indent: usize,
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+        out: &mut String,
+    ) {
+        let pad = "    ".repeat(indent);
+        let is_multi = comp
+            .render
+            .as_ref()
+            .map(|r| collect_swift_slot_specs(r).len() > 1)
+            .unwrap_or(false);
+        let (slot_param, _) = swift_slot_param_and_generic(name, is_multi);
+        out.push_str(&format!("{pad}{slot_param}()"));
+
+        // Ambient (untargeted) slot styles: color, full typography (including style variants),
+        // accentColor — sharing the unified reactive token + variant pipeline.
+        let emitted_fg = if let Some(fg_s) = self.swift_layered_style_expr_from_blocks(
+            file,
+            comp,
+            styles,
+            &["color"],
+            PrimitiveType::Color,
+            "Color.primary",
+            prop_types,
+        ) {
+            out.push_str(&format!("\n{pad}    .foregroundStyle({fg_s})"));
+            true
+        } else {
+            false
+        };
+        let typo = extract_typography(self.graph, file, styles);
+        self.emit_swift_typography_modifiers(
+            file,
+            comp,
+            styles,
+            &typo,
+            indent + 1,
+            prop_types,
+            !emitted_fg,
+            false,
+            None,
+            out,
+        );
+        if let Some(ac_s) = self.swift_layered_style_expr_from_blocks(
+            file,
+            comp,
+            styles,
+            &["accentColor", "accent-color"],
+            PrimitiveType::Color,
+            "Color.accentColor",
+            prop_types,
+        ) {
+            out.push_str(&format!("\n{pad}    .tint({ac_s})"));
+        }
+
+        // Targeted global control styles (`style global "Button" { ... }`, etc.),
+        // keeping raw AST expressions so theme tokens stay reactive at runtime.
+        for sb in styles {
+            if !sb.variant_combos.is_empty() || sb.global_target.is_none() {
+                continue;
+            }
+            let mut raw_flat: BTreeMap<String, (String, &Expr)> = BTreeMap::new();
+            let mut visited = BTreeSet::new();
+            self.collect_flattened_raw_style_block(file, sb, &mut raw_flat, &mut visited);
+            let color_prop = |keys: &[&str]| -> Option<String> {
+                keys.iter()
+                    .find_map(|k| raw_flat.get(*k))
+                    .map(|(owner_f, expr)| {
+                        self.swift_style_value(
+                            owner_f,
+                            comp,
+                            expr,
+                            PrimitiveType::Color,
+                            prop_types,
+                        )
+                    })
+            };
+            let str_prop = |keys: &[&str]| -> Option<String> {
+                keys.iter()
+                    .find_map(|k| raw_flat.get(*k))
+                    .and_then(|(owner_f, expr)| {
+                        self.graph
+                            .resolve_expr(owner_f, expr)
+                            .as_str_like()
+                            .map(str::to_string)
+                    })
+            };
+            match sb.global_target.as_deref() {
+                Some("Button") => {
+                    if let Some(col) = color_prop(&["background", "backgroundColor", "color"]) {
+                        out.push_str(&format!("\n{pad}    .tint({col})"));
+                    }
+                    if let Some((owner_f, bs)) = raw_flat.get("buttonStyle") {
+                        if let Some(se) = self.resolve_swift_button_style_expr(
+                            owner_f,
+                            comp,
+                            bs,
+                            sb.span.line,
+                            "in `style global \"Button\"`",
+                        ) {
+                            out.push_str(&format!("\n{pad}    .buttonStyle({se})"));
+                        }
+                    }
+                }
+                Some("TextField") => {
+                    if let Some(col) = color_prop(&["color", "accentColor"]) {
+                        out.push_str(&format!("\n{pad}    .tint({col})"));
+                    }
+                    if let Some(ts) = str_prop(&["textFieldStyle"]) {
+                        let style_expr = match ts.as_str() {
+                            "roundedBorder" => Some(".roundedBorder"),
+                            "plain" => Some(".plain"),
+                            _ => None,
+                        };
+                        if let Some(se) = style_expr {
+                            out.push_str(&format!("\n{pad}    .textFieldStyle({se})"));
+                        }
+                    }
+                }
+                Some("Toggle") => {
+                    if let Some(col) = color_prop(&["color", "background", "accentColor"]) {
+                        out.push_str(&format!("\n{pad}    .tint({col})"));
+                    }
+                    if let Some(ts) = str_prop(&["toggleStyle"]) {
+                        let style_expr = match ts.as_str() {
+                            "switch" => Some(".switch"),
+                            "button" => Some(".button"),
+                            _ => None,
+                        };
+                        if let Some(se) = style_expr {
+                            out.push_str(&format!("\n{pad}    .toggleStyle({se})"));
+                        }
+                    }
+                }
+                Some("Label") => {
+                    if let Some(col) = color_prop(&["color"]) {
+                        out.push_str(&format!("\n{pad}    .foregroundStyle({col})"));
+                    }
+                    if let Some(ls) = str_prop(&["labelStyle"]) {
+                        let style_expr = match ls.as_str() {
+                            "titleOnly" => Some(".titleOnly"),
+                            "iconOnly" => Some(".iconOnly"),
+                            "titleAndIcon" => Some(".titleAndIcon"),
+                            _ => None,
+                        };
+                        if let Some(se) = style_expr {
+                            out.push_str(&format!("\n{pad}    .labelStyle({se})"));
+                        }
+                    }
+                }
+                Some("Picker") => {
+                    if let Some(col) = color_prop(&["color", "accentColor"]) {
+                        out.push_str(&format!("\n{pad}    .tint({col})"));
+                    }
+                    if let Some(ps) = str_prop(&["pickerStyle"]) {
+                        let style_expr = match ps.as_str() {
+                            "menu" => Some(".menu"),
+                            "segmented" => Some(".segmented"),
+                            "inline" => Some(".inline"),
+                            _ => None,
+                        };
+                        if let Some(se) = style_expr {
+                            out.push_str(&format!("\n{pad}    .pickerStyle({se})"));
+                        }
+                    }
+                }
+                Some("List") => {
+                    if let Some(ls) = str_prop(&["listStyle"]) {
+                        let style_expr = match ls.as_str() {
+                            "plain" => Some(".plain"),
+                            "inset" => Some(".inset"),
+                            "sidebar" => Some(".sidebar"),
+                            _ => None,
+                        };
+                        if let Some(se) = style_expr {
+                            out.push_str(&format!("\n{pad}    .listStyle({se})"));
+                        }
+                    }
+                    if str_prop(&["background", "backgroundColor"]).as_deref() == Some("transparent")
+                    {
+                        out.push_str(&format!("\n{pad}    .scrollContentBackground(.hidden)"));
+                    }
+                }
+                Some("ProgressView") => {
+                    if let Some(col) = color_prop(&["color", "background", "accentColor"]) {
+                        out.push_str(&format!("\n{pad}    .tint({col})"));
+                    }
+                    if let Some(ps) = str_prop(&["progressViewStyle"]) {
+                        let style_expr = match ps.as_str() {
+                            "circular" => Some(".circular"),
+                            "linear" => Some(".linear"),
+                            _ => None,
+                        };
+                        if let Some(se) = style_expr {
+                            out.push_str(&format!("\n{pad}    .progressViewStyle({se})"));
+                        }
+                    }
+                }
+                None | Some(_) => {}
+            }
+        }
+        out.push('\n');
     }
 }

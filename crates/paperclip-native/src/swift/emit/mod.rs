@@ -94,6 +94,7 @@ pub(super) struct SwiftCtx<'a> {
     pub(super) uses_opt_a11y_helper: std::cell::Cell<bool>,
     pub(super) uses_font_weight_helper: std::cell::Cell<bool>,
     pub(super) uses_dynamic_font_helper: std::cell::Cell<bool>,
+    pub(super) uses_opt_font_size_helper: std::cell::Cell<bool>,
     pub(super) uses_dotwork_view: std::cell::Cell<bool>,
     pub(super) uses_provenance: std::cell::Cell<bool>,
     pub(super) extra_imports: std::cell::RefCell<BTreeSet<String>>,
@@ -122,6 +123,7 @@ impl<'a> SwiftCtx<'a> {
             uses_opt_a11y_helper: std::cell::Cell::new(false),
             uses_font_weight_helper: std::cell::Cell::new(false),
             uses_dynamic_font_helper: std::cell::Cell::new(false),
+            uses_opt_font_size_helper: std::cell::Cell::new(false),
             uses_dotwork_view: std::cell::Cell::new(false),
             uses_provenance: std::cell::Cell::new(false),
             extra_imports: std::cell::RefCell::new(BTreeSet::new()),
@@ -151,7 +153,7 @@ impl<'a> SwiftCtx<'a> {
         let mut out = BTreeMap::new();
         for (combo_key, decls) in by_combo {
             if let Some(patch_expr) =
-                self.swift_style_patch_expr(file, dummy_comp, &decls, empty_prop_types)
+                self.swift_style_patch_expr(file, dummy_comp, &decls, empty_prop_types, true)
             {
                 out.insert(combo_key, patch_expr);
             }
@@ -518,7 +520,7 @@ impl<'a> SwiftCtx<'a> {
                     false,
                 );
                 let base_patch =
-                    self.swift_style_patch_expr(file, &dummy_comp, &flat, &empty_prop_types);
+                    self.swift_style_patch_expr(file, &dummy_comp, &flat, &empty_prop_types, false);
                 if base_patch.is_some() || !nested_variants.is_empty() {
                     let patch_expr = attach_swift_variant_styles(base_patch, &nested_variants);
                     let ident = escape_swift_ident(&swift_camel_ident(sname));
@@ -542,6 +544,7 @@ impl<'a> SwiftCtx<'a> {
                             &dummy_comp,
                             &raw_decls,
                             &empty_prop_types,
+                            false,
                         );
                         let reactive_variants = self.collect_swift_nested_style_variants(
                             file,
@@ -685,6 +688,10 @@ impl<'a> SwiftCtx<'a> {
         }
         if self.uses_dynamic_font_helper.get() {
             out.push_str(SWIFT_DYNAMIC_FONT_HELPER);
+            out.push('\n');
+        }
+        if self.uses_opt_font_size_helper.get() {
+            out.push_str(SWIFT_OPT_FONT_SIZE_HELPER);
             out.push('\n');
         }
         out.push_str(&body);
@@ -1149,3 +1156,4 @@ mod primitives;
 mod styles;
 
 pub(super) use exprs::*;
+pub(super) use styles::SwiftDisplayVisibility;
