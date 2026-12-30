@@ -558,6 +558,106 @@ pub(super) fn swift_font_weight(weight: u16) -> &'static str {
     }
 }
 
+pub(super) fn expr_alignment_text(expr: &Expr) -> Option<String> {
+    if let Some(s) = expr.as_str_like() {
+        return Some(s.trim().to_string());
+    }
+    if let Expr::Spaced(items) = expr {
+        let parts: Option<Vec<&str>> = items.iter().map(|i| i.as_str_like().map(str::trim)).collect();
+        if let Some(parts) = parts {
+            return Some(parts.join(" "));
+        }
+    }
+    None
+}
+
+pub(super) fn is_reset_alignment_keyword(raw: &str) -> bool {
+    matches!(raw.trim().to_ascii_lowercase().as_str(), "stretch" | "normal")
+}
+
+pub(super) fn swift_vertical_alignment(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "flex-start" | "start" | "self-start" | "top" | ".top" => Some(".top"),
+        "center" | ".center" => Some(".center"),
+        "flex-end" | "end" | "self-end" | "bottom" | ".bottom" => Some(".bottom"),
+        "baseline"
+        | "first-baseline"
+        | "first baseline"
+        | "firsttextbaseline"
+        | "first-text-baseline"
+        | ".firsttextbaseline" => Some(".firstTextBaseline"),
+        "last-baseline"
+        | "last baseline"
+        | "lasttextbaseline"
+        | "last-text-baseline"
+        | ".lasttextbaseline" => Some(".lastTextBaseline"),
+        _ => None,
+    }
+}
+
+pub(super) fn swift_horizontal_alignment(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "flex-start" | "start" | "self-start" | "leading" | "left" | ".leading" => {
+            Some(".leading")
+        }
+        "center" | ".center" => Some(".center"),
+        "flex-end" | "end" | "self-end" | "trailing" | "right" | ".trailing" => Some(".trailing"),
+        _ => None,
+    }
+}
+
+pub(super) fn swift_zstack_alignment_single(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "center" | ".center" => Some(".center"),
+        "top" | ".top" => Some(".top"),
+        "bottom" | ".bottom" => Some(".bottom"),
+        "leading" | "left" | ".leading" => Some(".leading"),
+        "trailing" | "right" | ".trailing" => Some(".trailing"),
+        "topleading" | "top-leading" | "top leading" | ".topleading" => Some(".topLeading"),
+        "toptrailing" | "top-trailing" | "top trailing" | ".toptrailing" => Some(".topTrailing"),
+        "bottomleading" | "bottom-leading" | "bottom leading" | ".bottomleading" => {
+            Some(".bottomLeading")
+        }
+        "bottomtrailing" | "bottom-trailing" | "bottom trailing" | ".bottomtrailing" => {
+            Some(".bottomTrailing")
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn swift_zstack_alignment(
+    align: Option<&str>,
+    justify: Option<&str>,
+) -> Option<&'static str> {
+    if justify.is_none() {
+        if let Some(a) = align {
+            if let Some(direct) = swift_zstack_alignment_single(a) {
+                return Some(direct);
+            }
+        }
+    }
+    let vert = align.and_then(swift_vertical_alignment).and_then(|v| match v {
+        ".top" | ".center" | ".bottom" => Some(v),
+        _ => None,
+    });
+    let horiz = justify.and_then(swift_horizontal_alignment);
+    if vert.is_none() && horiz.is_none() {
+        return None;
+    }
+    match (vert.unwrap_or(".center"), horiz.unwrap_or(".center")) {
+        (".top", ".leading") => Some(".topLeading"),
+        (".top", ".center") => Some(".top"),
+        (".top", ".trailing") => Some(".topTrailing"),
+        (".center", ".leading") => Some(".leading"),
+        (".center", ".center") => Some(".center"),
+        (".center", ".trailing") => Some(".trailing"),
+        (".bottom", ".leading") => Some(".bottomLeading"),
+        (".bottom", ".center") => Some(".bottom"),
+        (".bottom", ".trailing") => Some(".bottomTrailing"),
+        _ => None,
+    }
+}
+
 pub(super) fn escape_swift_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {

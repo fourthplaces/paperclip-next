@@ -712,6 +712,35 @@ impl<'a> SwiftCtx<'a> {
         flat.into_iter().map(|(k, (_, e))| (k, e)).collect()
     }
 
+    pub(in crate::swift) fn find_latest_style_alias<'b>(
+        &'b self,
+        from_file: &str,
+        sb: &'b StyleBlock,
+        aliases: &[&str],
+        visited: &mut BTreeSet<String>,
+    ) -> Option<(String, &'b Expr)> {
+        let mut latest: Option<(String, &'b Expr)> = None;
+        for ext in &sb.extends {
+            let key = format!("{from_file}::{}", ext.display());
+            if !visited.insert(key) {
+                continue;
+            }
+            if let Some((target_file, mixin)) = self.graph.resolve_style_mixin(from_file, ext) {
+                if let Some(found) =
+                    self.find_latest_style_alias(&target_file, mixin, aliases, visited)
+                {
+                    latest = Some(found);
+                }
+            }
+        }
+        for d in &sb.declarations {
+            if aliases.contains(&d.name.as_str()) {
+                latest = Some((from_file.to_string(), &d.value));
+            }
+        }
+        latest
+    }
+
     #[allow(clippy::type_complexity)]
     pub(in crate::swift) fn collect_flattened_style_layers<'b>(
         &'b self,
@@ -725,16 +754,10 @@ impl<'a> SwiftCtx<'a> {
             if sb.pseudo.is_some() || sb.global_target.is_some() {
                 continue;
             }
-            let mut flat = BTreeMap::new();
             let mut visited = BTreeSet::new();
-            self.collect_flattened_raw_style_block(file, sb, &mut flat, &mut visited);
-            let mut found: Option<(String, &'b Expr)> = None;
-            for alias in aliases {
-                if let Some((owner_f, expr)) = flat.get(*alias) {
-                    found = Some((owner_f.clone(), *expr));
-                }
-            }
-            if let Some((owner_f, expr)) = found {
+            if let Some((owner_f, expr)) =
+                self.find_latest_style_alias(file, sb, aliases, &mut visited)
+            {
                 if sb.variant_combos.is_empty() {
                     base = Some((owner_f, expr));
                 } else {
@@ -752,22 +775,18 @@ impl<'a> SwiftCtx<'a> {
                             {
                                 continue;
                             }
-                            let mut nflat = BTreeMap::new();
                             let mut nvisited = BTreeSet::new();
-                            self.collect_flattened_raw_style_block(
+                            if let Some((owner_f, expr)) = self.find_latest_style_alias(
                                 &mixin_file,
                                 nested,
-                                &mut nflat,
+                                aliases,
                                 &mut nvisited,
-                            );
-                            for alias in aliases {
-                                if let Some((owner_f, expr)) = nflat.get(*alias) {
-                                    overrides.push((
-                                        nested.variant_combos.clone(),
-                                        owner_f.clone(),
-                                        *expr,
-                                    ));
-                                }
+                            ) {
+                                overrides.push((
+                                    nested.variant_combos.clone(),
+                                    owner_f,
+                                    expr,
+                                ));
                             }
                         }
                     }
@@ -807,6 +826,194 @@ impl<'a> SwiftCtx<'a> {
             .unwrap_or_else(|| fallback_if_no_base.to_string());
         for (cond, val) in valid_overrides {
             acc = format!("({cond} ? {val} : {acc})");
+        }
+        Some(acc)
+    }
+
+    pub(in crate::swift) fn resolve_swift_alignment_text(
+        &self,
+        owner_file: &str,
+        expr: &Expr,
+    ) -> Option<String> {
+        let chain = self.effective_target_chain();
+        let resolved =
+            paperclip::resolve_select_expr(&self.graph.resolve_expr(owner_file, expr), &chain);
+        expr_alignment_text(&resolved)
+    }
+
+    pub(in crate::swift) fn resolve_swift_alignment_token(
+        &self,
+        owner_file: &str,
+        expr: &Expr,
+        default_align: &'static str,
+        map_value: impl Fn(&str) -> Option<&'static str>,
+    ) -> Option<&'static str> {
+        let raw = self.resolve_swift_alignment_text(owner_file, expr)?;
+        if is_reset_alignment_keyword(&raw) {
+            return Some(default_align);
+        }
+        map_value(&raw)
+    }
+
+    pub(in crate::swift) fn swift_stack_alignment_expr(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        el: &ElementNode,
+        default_align: &'static str,
+        map_value: impl Fn(&str) -> Option<&'static str>,
+    ) -> String {
+        let arg_default = el
+            .args
+            .iter()
+            .find(|(k, _)| k == "alignment")
+            .and_then(|(_, v)| {
+                self.resolve_swift_alignment_token(file, v, default_align, &map_value)
+            })
+            .unwrap_or(default_align);
+
+        let (base, overrides) =
+            self.collect_flattened_style_layers(file, el, &["alignItems", "align-items"]);
+        let base_val = base
+            .and_then(|(owner_f, expr)| {
+                self.resolve_swift_alignment_token(&owner_f, expr, default_align, &map_value)
+            })
+            .unwrap_or(arg_default);
+
+        let valid_overrides: Vec<(String, &'static str)> = overrides
+            .into_iter()
+            .filter_map(|(combos, owner_f, v)| {
+                let cond = swift_variant_combos_cond(comp, &combos)?;
+                let val = self.resolve_swift_alignment_token(
+                    &owner_f,
+                    v,
+                    default_align,
+                    &map_value,
+                )?;
+                Some((cond, val))
+            })
+            .collect();
+
+        let mut acc = base_val.to_string();
+        for (cond, val) in valid_overrides {
+            if val != acc {
+                acc = format!("({cond} ? {val} : {acc})");
+            }
+        }
+        acc
+    }
+
+    pub(in crate::swift) fn swift_zstack_alignment_expr(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        el: &ElementNode,
+    ) -> Option<String> {
+        let mut base_align: Option<String> = None;
+        let mut base_justify: Option<String> = None;
+        let mut variant_layers: Vec<(Vec<Vec<String>>, Option<String>, Option<String>)> =
+            Vec::new();
+
+        for sb in &el.styles {
+            if sb.pseudo.is_some() || sb.global_target.is_some() {
+                continue;
+            }
+            let mut v_a = BTreeSet::new();
+            let a = self
+                .find_latest_style_alias(file, sb, &["alignItems", "align-items"], &mut v_a)
+                .and_then(|(owner_f, e)| self.resolve_swift_alignment_text(&owner_f, e));
+            let mut v_j = BTreeSet::new();
+            let j = self
+                .find_latest_style_alias(
+                    file,
+                    sb,
+                    &["justifyContent", "justify-content"],
+                    &mut v_j,
+                )
+                .and_then(|(owner_f, e)| self.resolve_swift_alignment_text(&owner_f, e));
+
+            if sb.variant_combos.is_empty() {
+                if a.is_some() {
+                    base_align = a;
+                }
+                if j.is_some() {
+                    base_justify = j;
+                }
+                for ext in &sb.extends {
+                    if let Some((mixin_file, mixin)) = self.graph.resolve_style_mixin(file, ext) {
+                        for nested in &mixin.nested_styles {
+                            if nested.pseudo.is_some()
+                                || nested.global_target.is_some()
+                                || nested.variant_combos.is_empty()
+                            {
+                                continue;
+                            }
+                            let mut na_v = BTreeSet::new();
+                            let na = self
+                                .find_latest_style_alias(
+                                    &mixin_file,
+                                    nested,
+                                    &["alignItems", "align-items"],
+                                    &mut na_v,
+                                )
+                                .and_then(|(of, e)| self.resolve_swift_alignment_text(&of, e));
+                            let mut nj_v = BTreeSet::new();
+                            let nj = self
+                                .find_latest_style_alias(
+                                    &mixin_file,
+                                    nested,
+                                    &["justifyContent", "justify-content"],
+                                    &mut nj_v,
+                                )
+                                .and_then(|(of, e)| self.resolve_swift_alignment_text(&of, e));
+                            if na.is_some() || nj.is_some() {
+                                variant_layers.push((nested.variant_combos.clone(), na, nj));
+                            }
+                        }
+                    }
+                }
+            } else if a.is_some() || j.is_some() {
+                variant_layers.push((sb.variant_combos.clone(), a, j));
+            }
+        }
+
+        let arg_align = el
+            .args
+            .iter()
+            .find(|(k, _)| k == "alignment")
+            .and_then(|(_, v)| self.resolve_swift_alignment_text(file, v))
+            .and_then(|raw| swift_zstack_alignment_single(&raw));
+
+        let base_mapped = swift_zstack_alignment(base_align.as_deref(), base_justify.as_deref())
+            .or(arg_align);
+
+        let valid_overrides: Vec<(String, &'static str)> = variant_layers
+            .into_iter()
+            .filter_map(|(combos, a, j)| {
+                let cond = swift_variant_combos_cond(comp, &combos)?;
+                let eff_a = a.as_deref().or(base_align.as_deref());
+                let eff_j = j.as_deref().or(base_justify.as_deref());
+                let mapped = swift_zstack_alignment(eff_a, eff_j).or_else(|| {
+                    if a.as_deref().is_some_and(is_reset_alignment_keyword)
+                        || j.as_deref().is_some_and(is_reset_alignment_keyword)
+                    {
+                        Some(".center")
+                    } else {
+                        None
+                    }
+                })?;
+                Some((cond, mapped))
+            })
+            .collect();
+
+        if base_mapped.is_none() && valid_overrides.is_empty() {
+            return None;
+        }
+        let mut acc = base_mapped.unwrap_or(".center").to_string();
+        for (cond, val) in valid_overrides {
+            if val != acc {
+                acc = format!("({cond} ? {val} : {acc})");
+            }
         }
         Some(acc)
     }
