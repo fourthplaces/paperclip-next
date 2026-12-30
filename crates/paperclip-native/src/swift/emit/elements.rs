@@ -54,7 +54,7 @@ impl<'a> SwiftCtx<'a> {
                             }
                         }
                         for (k, v) in &el.args {
-                            if matches!(k.as_str(), "id" | "class" | "className" | "mode") {
+                            if is_swift_non_init_arg(k) {
                                 continue;
                             }
                             let val = self.swift_prop_or_expr(file, comp, v, None);
@@ -125,7 +125,7 @@ impl<'a> SwiftCtx<'a> {
                     let safe_stem = escape_swift_str(bundle_stem);
                     out.push_str(&format!("{pad}DotworkView(\"{safe_stem}\")"));
                     for (k, v) in &el.args {
-                        if matches!(k.as_str(), "id" | "class" | "className" | "mode") {
+                        if is_swift_non_init_arg(k) {
                             continue;
                         }
                         let safe_k = escape_swift_str(k);
@@ -247,9 +247,7 @@ impl<'a> SwiftCtx<'a> {
                         }
                     }
                     for (k, v) in &el.args {
-                        if used_arg_keys.contains(k)
-                            || matches!(k.as_str(), "id" | "class" | "className" | "mode")
-                        {
+                        if used_arg_keys.contains(k) || is_swift_non_init_arg(k) {
                             continue;
                         }
                         let arg_val = self.swift_prop_or_expr(file, comp, v, None);
@@ -738,20 +736,17 @@ impl<'a> SwiftCtx<'a> {
                         .args
                         .iter()
                         .filter(|(k, _)| {
-                            !matches!(
-                                k.as_str(),
-                                "id"
-                                    | "class"
-                                    | "className"
-                                    | "mode"
-                                    | "navigationTitle"
-                                    | "navigationBarTitleDisplayMode"
-                                    | "titleDisplayMode"
-                                    | "tabTitle"
-                                    | "tabIcon"
-                                    | "scrollDismissesKeyboard"
-                                    | "tag"
-                            )
+                            !is_swift_non_init_arg(k)
+                                && !matches!(
+                                    k.as_str(),
+                                    "navigationTitle"
+                                        | "navigationBarTitleDisplayMode"
+                                        | "titleDisplayMode"
+                                        | "tabTitle"
+                                        | "tabIcon"
+                                        | "scrollDismissesKeyboard"
+                                        | "tag"
+                                )
                         })
                         .map(|(k, v)| {
                             let val = self.swift_prop_or_expr(file, comp, v, None);

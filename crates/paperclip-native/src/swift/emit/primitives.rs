@@ -539,13 +539,13 @@ impl<'a> SwiftCtx<'a> {
                     out.push_str(&format!("{pad}}}"));
                 }
                 if let Some((_, bs)) = el.args.iter().find(|(k, _)| k == "buttonStyle") {
-                    if let Some(s) = bs.as_str_like() {
-                        let style_s = match s.trim() {
-                            "borderedProminent" | "prominent" | "primary" => ".borderedProminent",
-                            "bordered" | "secondary" => ".bordered",
-                            "borderless" => ".borderless",
-                            _ => ".plain",
-                        };
+                    if let Some(style_s) = self.resolve_swift_button_style_expr(
+                        file,
+                        comp,
+                        bs,
+                        el.span.line,
+                        "on `Button`",
+                    ) {
                         out.push_str(&format!("\n{pad}.buttonStyle({style_s})"));
                     }
                 }

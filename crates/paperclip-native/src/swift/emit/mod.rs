@@ -84,6 +84,7 @@ pub(super) struct SwiftCtx<'a> {
     pub(super) uses_overrides: std::cell::Cell<bool>,
     pub(super) uses_glass_helper: std::cell::Cell<bool>,
     pub(super) uses_viewport_helper: std::cell::Cell<bool>,
+    pub(super) uses_opt_a11y_helper: std::cell::Cell<bool>,
     pub(super) uses_dotwork_view: std::cell::Cell<bool>,
     pub(super) uses_provenance: std::cell::Cell<bool>,
     pub(super) extra_imports: std::cell::RefCell<BTreeSet<String>>,
@@ -109,6 +110,7 @@ impl<'a> SwiftCtx<'a> {
             uses_overrides: std::cell::Cell::new(false),
             uses_glass_helper: std::cell::Cell::new(false),
             uses_viewport_helper: std::cell::Cell::new(false),
+            uses_opt_a11y_helper: std::cell::Cell::new(false),
             uses_dotwork_view: std::cell::Cell::new(false),
             uses_provenance: std::cell::Cell::new(false),
             extra_imports: std::cell::RefCell::new(BTreeSet::new()),
@@ -597,6 +599,10 @@ impl<'a> SwiftCtx<'a> {
         }
         if self.uses_viewport_helper.get() && self.options.emit_runtime_shim {
             out.push_str(SWIFT_VIEWPORT_HELPER);
+            out.push('\n');
+        }
+        if self.uses_opt_a11y_helper.get() {
+            out.push_str(SWIFT_OPT_A11Y_HELPER);
             out.push('\n');
         }
         out.push_str(&body);

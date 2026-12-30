@@ -900,4 +900,200 @@ public component ArgAlignments {
         assert!(swift.contains("HStack(alignment: .top)"), "{swift}");
         assert!(swift.contains("ZStack(alignment: .bottomLeading)"), "{swift}");
     }
+
+    #[test]
+    fn swift_button_style_resolver_maps_aliases_passes_custom_and_rejects_invalid() {
+        assert_eq!(resolve_swift_button_style("borderedProminent"), Some(".borderedProminent".to_string()));
+        assert_eq!(resolve_swift_button_style("prominent"), Some(".borderedProminent".to_string()));
+        assert_eq!(resolve_swift_button_style("primary"), Some(".borderedProminent".to_string()));
+        assert_eq!(resolve_swift_button_style("bordered"), Some(".bordered".to_string()));
+        assert_eq!(resolve_swift_button_style("secondary"), Some(".bordered".to_string()));
+        assert_eq!(resolve_swift_button_style("borderless"), Some(".borderless".to_string()));
+        assert_eq!(resolve_swift_button_style("plain"), Some(".plain".to_string()));
+        assert_eq!(resolve_swift_button_style("automatic"), Some(".automatic".to_string()));
+        assert_eq!(resolve_swift_button_style("link"), Some(".link".to_string()));
+        assert_eq!(resolve_swift_button_style("brandPrimary"), Some(".brandPrimary".to_string()));
+        assert_eq!(resolve_swift_button_style(".brandPrimary"), Some(".brandPrimary".to_string()));
+        assert_eq!(resolve_swift_button_style("brand-primary"), Some(".brandPrimary".to_string()));
+        assert_eq!(resolve_swift_button_style("default"), Some(".`default`".to_string()));
+        // Explicit dot-prefixed Swift static members bypass portable semantic aliases.
+        assert_eq!(resolve_swift_button_style(".primary"), Some(".primary".to_string()));
+        assert_eq!(resolve_swift_button_style(".secondary"), Some(".secondary".to_string()));
+        // Invalid Swift static-member syntax must be rejected.
+        assert_eq!(resolve_swift_button_style(""), None);
+        assert_eq!(resolve_swift_button_style("   "), None);
+        assert_eq!(resolve_swift_button_style("_"), None);
+        assert_eq!(resolve_swift_button_style("_-1"), Some("._1".to_string()));
+        assert_eq!(resolve_swift_button_style("-bad"), None);
+        assert_eq!(resolve_swift_button_style("123bad"), None);
+        assert_eq!(resolve_swift_button_style("brand primary"), None);
+        assert_eq!(resolve_swift_button_style("brand()"), None);
+    }
+
+    #[test]
+    fn swiftui_button_emits_accessibility_modifiers_and_custom_button_styles_with_swift6_proof() {
+        let src = r#"
+target swiftui
+
+public component Bar {
+  prop dynamicLabel: string = "Previous"
+  prop optionalLabel?: string
+  variant decorative
+  signal next
+  signal prev
+
+  render HStack root {
+    Button nextButton(
+      accessibilityLabel: "Next page",
+      accessibilityHint: "Advances to the next page",
+      accessibilityIdentifier: "bar.next",
+      buttonStyle: "brandPrimary"
+    ) {
+      on press -> next
+      Image icon(systemName: "chevron.right", accessibilityHidden: decorative)
+    }
+    Button prevButton(
+      accessibilityLabel: dynamicLabel,
+      buttonStyle: ".primary"
+    ) {
+      on press -> prev
+      Image backIcon(systemName: "chevron.left", accessibilityHidden: true)
+    }
+    Button optButton(
+      accessibilityLabel: optionalLabel,
+      buttonStyle: "borderedProminent"
+    ) {
+      Text { text "Save" }
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("bar.pc", src);
+        let graph = PcGraph::load("bar.pc", &loader).expect("load bar.pc");
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile swiftui");
+        let swift = &out.swift;
+
+        assert!(swift.contains(".buttonStyle(.brandPrimary)"), "custom buttonStyle missing:\n{swift}");
+        assert!(swift.contains(".buttonStyle(.primary)"), "explicit dot-prefixed .primary must not be rewritten:\n{swift}");
+        assert!(swift.contains(".buttonStyle(.borderedProminent)"), "built-in buttonStyle missing:\n{swift}");
+        assert!(swift.contains(".accessibilityLabel(\"Next page\")"), "accessibilityLabel missing:\n{swift}");
+        assert!(swift.contains(".accessibilityHint(\"Advances to the next page\")"), "accessibilityHint missing:\n{swift}");
+        assert!(swift.contains(".accessibilityIdentifier(\"bar.next\")"), "accessibilityIdentifier missing:\n{swift}");
+        assert!(swift.contains(".accessibilityLabel(dynamicLabel)"), "dynamic accessibilityLabel missing:\n{swift}");
+        assert!(
+            swift.contains("._pcOptAccessibility(optionalLabel) { $0.accessibilityLabel($1) }"),
+            "optional accessibilityLabel must apply conditionally instead of coalescing to empty string:\n{swift}"
+        );
+        assert!(
+            swift.contains(".accessibilityHidden(decorative)"),
+            "boolean variant accessibilityHidden must emit Bool ident:\n{swift}"
+        );
+        assert!(
+            swift.contains(".accessibilityHidden(true)"),
+            "boolean literal accessibilityHidden missing:\n{swift}"
+        );
+
+        let swift_with_custom_styles = format!(
+            "{swift}\n\nstruct BrandPrimaryButtonStyle: ButtonStyle {{\n    func makeBody(configuration: Configuration) -> some View {{ configuration.label }}\n}}\nextension ButtonStyle where Self == BrandPrimaryButtonStyle {{\n    static var brandPrimary: BrandPrimaryButtonStyle {{ BrandPrimaryButtonStyle() }}\n}}\nstruct PrimaryButtonStyle: ButtonStyle {{\n    func makeBody(configuration: Configuration) -> some View {{ configuration.label }}\n}}\nextension ButtonStyle where Self == PrimaryButtonStyle {{\n    static var primary: PrimaryButtonStyle {{ PrimaryButtonStyle() }}\n}}\n"
+        );
+        assert_swiftc_typechecks("dotwork_swiftui_button_a11y_style_proof.swift", &swift_with_custom_styles);
+    }
+
+    #[test]
+    fn swiftui_rejects_invalid_and_dynamic_button_styles_and_non_typed_a11y_args() {
+        for (name, src) in [
+            (
+                "empty buttonStyle",
+                r#"target swiftui
+public component Bad { render HStack { Button b(buttonStyle: "") { Text { text "X" } } } }"#,
+            ),
+            (
+                "underscore buttonStyle",
+                r#"target swiftui
+public component Bad { render HStack { Button b(buttonStyle: "_") { Text { text "X" } } } }"#,
+            ),
+            (
+                "leading-hyphen buttonStyle",
+                r#"target swiftui
+public component Bad { render HStack { Button b(buttonStyle: "-bad") { Text { text "X" } } } }"#,
+            ),
+            (
+                "dynamic prop buttonStyle",
+                r#"target swiftui
+public component Bad {
+  prop styleName: string = "plain"
+  render HStack { Button b(buttonStyle: styleName) { Text { text "X" } } }
+}"#,
+            ),
+            (
+                "numeric accessibilityLabel",
+                r#"target swiftui
+public component Bad { render HStack { Button b(accessibilityLabel: 42) { Text { text "X" } } } }"#,
+            ),
+            (
+                "invalid accessibilityHidden",
+                r#"target swiftui
+public component Bad { render HStack { Image i(systemName: "star", accessibilityHidden: "maybe") } }"#,
+            ),
+        ] {
+            let loader = MemoryFileLoader::default().with_file("bad.pc", src);
+            let graph = PcGraph::load("bad.pc", &loader).expect("load bad.pc");
+            let err = compile_swiftui_with_options(
+                &graph,
+                &SwiftUiOptions {
+                    emit_previews: false,
+                    ..Default::default()
+                },
+            )
+            .expect_err(&format!("expected compile error for {name}"));
+            assert!(
+                err.contains("buttonStyle") || err.contains("accessibility"),
+                "unexpected error for {name}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn swiftui_emits_accessibility_modifiers_across_views_and_slot_button_styles() {
+        let src = r#"
+target swiftui
+
+public token customStyle = "brandSecondary"
+
+public component Shell {
+  render VStack root(accessibilityLabel: "Container") {
+    CustomPicker picker(accessibilityLabel: "Due date")
+    slot actions {
+      style global "Button" {
+        buttonStyle: var(customStyle)
+      }
+      Button fallback { Text { text "Go" } }
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("shell.pc", src);
+        let graph = PcGraph::load("shell.pc", &loader).expect("load shell.pc");
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile swiftui");
+        let swift = &out.swift;
+
+        assert!(swift.contains(".accessibilityLabel(\"Container\")"), "{swift}");
+        assert!(swift.contains("CustomPicker()"), "passthrough view must not receive accessibilityLabel as init arg:\n{swift}");
+        assert!(swift.contains(".accessibilityLabel(\"Due date\")"), "{swift}");
+        assert!(swift.contains(".buttonStyle(.brandSecondary)"), "slot global Button should resolve token buttonStyle:\n{swift}");
+    }
 }
