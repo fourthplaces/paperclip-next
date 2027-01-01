@@ -1,0 +1,44 @@
+scope paperclip_next (isolation: os, privacy: zero_retention, sandbox: worktree) {
+  guide readme   "README.md"                      (for: [work, review, ask, decide])
+  guide steering ".protozoa/steering/overview.md" (for: [work, review, ask, decide])
+  guide lessons  ".protozoa/lessons.md"           (for: [work, review, ask, decide], learn: true)
+
+  adapter github_flywheel "github:fourthplaces/protozoa@main/adapters/github-flywheel.py" (
+    actions: [read, prep, commit],
+    commit_gate: approve
+  )
+  adapter preview "github:fourthplaces/protozoa@main/adapters/tailscale-preview.py" (
+    actions: [read, prep],
+    config: {
+      cmd: "python3 -m http.server $PORT --bind 127.0.0.1 --directory examples",
+      ttl: "60m"
+    }
+  )
+
+  protect core   "crates/paperclip/**"        (lock: review)
+  protect html   "crates/paperclip-html/**"   (lock: review)
+  protect native "crates/paperclip-native/**" (lock: review)
+  protect mount  "crates/paperclip-mount/**"  (lock: review)
+  protect pc_dom "packages/pc-dom/**"         (lock: review)
+
+  check rust_workspace        "cargo test --release --workspace" (timeout: 20m)
+  check cargo_clippy          "cargo clippy --workspace --all-targets -- -D warnings" (timeout: 15m)
+  check swift_native          "cargo test --release -p paperclip-native" (where: [macos, swift], timeout: 20m)
+  check pc_dom_tests          "npx --yes tsx --test packages/pc-dom/test/*.test.ts"
+  check pc_dom_bundle_exports "node --input-type=module -e 'import * as m from \"./crates/paperclip-html/runtime/pc-dom.mjs\"; for (const f of [\"tpl\",\"createSlot\",\"reconcileKeyed\",\"createPcmDomRuntime\",\"pcmCreateScrollport\"]) if (typeof m[f] !== \"function\") throw new Error(\"missing export: \" + f);'"
+
+  agent [agy/gemini-4-neon-high@high, claude/opus@high, codex@high] (
+    max_rework: 2,
+    budget: { usd: 5, wall_time: 25m }
+  )
+
+  review [agy/gemini-4-neon-xhigh, codex@high, claude:fresh] (
+    parallel: 2,
+    sees: [guides, diff, checks]
+  )
+
+  on signal (tags: ["preview"]) -> emit preview (action: "start", class: "prep")
+  on signal (tags: ["ticket_queued"]) -> emit github_flywheel (action: "issue", class: "prep")
+  on every(24h) -> check rust_workspace -> run when fail
+  on every(168h) -> check cargo_clippy -> run when fail
+}
