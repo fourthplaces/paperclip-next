@@ -14,6 +14,7 @@ pub mod compose;
 pub mod engine;
 pub mod lint;
 pub mod schema;
+mod shadow;
 pub mod style_model;
 pub mod swift;
 mod typography;

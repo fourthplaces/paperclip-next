@@ -1570,4 +1570,395 @@ public component UnifiedTypo {
         );
         assert_swiftc_typechecks("dotwork_swiftui_unified_typo_proof.swift", &swift);
     }
+
+    #[test]
+    fn swiftui_tokens_only_emits_only_token_and_theme_types_without_component_support() {
+        let tokens_src = r#"
+public token surface = #ffffff
+public token ink = #111827
+public token space4 = 16px
+public token radiusMd = 12px
+public token shadowBlack = black
+
+variant dark
+
+token variant dark {
+  surface: #111827
+  ink: #f8fafc
+  shadowBlack: white
+}
+"#;
+        let ui_src = r#"
+target swiftui
+import "./tokens.pc" as t
+
+public type BadgeTone = "neutral" | "accent"
+
+public style cardSurface {
+  background: t.surface
+  borderRadius: t.radiusMd
+}
+
+public component Row {
+  prop title: string = "Hello"
+  render HStack root {
+    style extends cardSurface {
+      padding: t.space4
+    }
+    Text label {
+      style { color: t.ink }
+      text title
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default()
+            .with_file("tokens.pc", tokens_src)
+            .with_file("row.pc", ui_src);
+        let graph = PcGraph::load("row.pc", &loader).expect("load row.pc");
+
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                tokens_only: true,
+                ..Default::default()
+            },
+        )
+        .expect("compile tokens_only");
+
+        let swift = &out.swift;
+        assert!(swift.contains("import SwiftUI"), "missing SwiftUI import:\n{swift}");
+        assert!(swift.contains("public enum ThemeTokens"), "missing ThemeTokens enum:\n{swift}");
+        assert!(swift.contains("public static let space4: CGFloat = 16"), "missing space4 token:\n{swift}");
+        assert!(
+            swift.contains("public static let shadowBlack: Color = Color.black"),
+            "named CSS color token must compile to Color:\n{swift}"
+        );
+        assert!(swift.contains("public struct ThemeValues: Equatable, Sendable"), "missing reactive theme struct:\n{swift}");
+
+        // Must NOT emit components, named types, styles, previews, or any override/runtime support code.
+        assert!(!swift.contains("struct Row"), "must not emit components:\n{swift}");
+        assert!(!swift.contains("RowOverrides"), "must not emit override structs:\n{swift}");
+        assert!(!swift.contains("BadgeTone"), "must not emit named types:\n{swift}");
+        assert!(!swift.contains("Styles"), "must not emit style patch enums:\n{swift}");
+        assert!(!swift.contains("PaperclipStylePatch"), "must not emit PaperclipStylePatch shim:\n{swift}");
+        assert!(!swift.contains("PaperclipPartOverride"), "must not emit PaperclipPartOverride shim:\n{swift}");
+        assert!(!swift.contains("#Preview"), "must not emit previews:\n{swift}");
+        assert!(out.emitted_types.is_empty());
+        assert!(out.emitted_components.is_empty());
+        assert!(out.previewable_components.is_empty());
+        assert_swiftc_typechecks("dotwork_swiftui_tokens_only_proof.swift", swift);
+
+        // With `emit_imported_decls: false`, only the entry file's own tokens are emitted.
+        let entry_only = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                tokens_only: true,
+                emit_imported_decls: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile entry-only tokens_only");
+        assert!(
+            !entry_only.swift.contains("public enum ThemeTokens"),
+            "imported tokens must be excluded when emit_imported_decls is false:\n{}",
+            entry_only.swift
+        );
+    }
+
+    #[test]
+    fn swiftui_emit_overrides_false_omits_override_surface_and_rejects_authored_overrides() {
+        let clean_src = r#"
+target swiftui
+
+public style cardChrome {
+  background: #ffffff
+  borderRadius: 12px
+}
+
+public component Badge {
+  prop label: string = "New"
+  render Text badgeText {
+    style {
+      fontSize: 12px
+      color: #111827
+    }
+    text label
+  }
+}
+
+public component TogglePanel {
+  render Toggle overrides {
+    Text { text "Override toggle" }
+  }
+}
+
+public component Row {
+  prop title: string = "Item"
+  variant selected
+  render HStack root {
+    style extends cardChrome {
+      padding: 12px
+    }
+    style variant selected {
+      background: #e0f2fe
+    }
+    Text label {
+      text title
+    }
+    Badge pill(label: "Active")
+    TogglePanel panel
+  }
+}
+
+public component StaticBanner {
+  render VStack bannerRoot {
+    Text { text "Ready" }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("row.pc", clean_src);
+        let graph = PcGraph::load("row.pc", &loader).expect("load row.pc");
+
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_overrides: false,
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile without overrides");
+
+        let swift = &out.swift;
+        assert!(!swift.contains("RowOverrides"), "must not emit RowOverrides struct:\n{swift}");
+        assert!(!swift.contains("BadgeOverrides"), "must not emit BadgeOverrides struct:\n{swift}");
+        assert!(!swift.contains("TogglePanelOverrides"), "must not emit TogglePanelOverrides struct:\n{swift}");
+        assert!(!swift.contains("StaticBannerOverrides"), "must not emit StaticBannerOverrides struct:\n{swift}");
+        assert!(
+            swift.contains("TogglePanel(overrides: panelOverrides)"),
+            "child component with `Toggle overrides` must forward `overrides:` cleanly when emit_overrides is false:\n{swift}"
+        );
+        assert!(!swift.contains(".paperclipOverride("), "must not emit .paperclipOverride modifier:\n{swift}");
+        assert!(!swift.contains("PaperclipStylePatch"), "must not emit PaperclipStylePatch shim:\n{swift}");
+        assert!(!swift.contains("PaperclipPartOverride"), "must not emit PaperclipPartOverride shim:\n{swift}");
+        assert!(!swift.contains("_pcActiveVariants"), "must not emit _pcActiveVariants:\n{swift}");
+
+        // Components, props, variants, interaction forwarding (`Toggle overrides`), and `style extends` remain intact!
+        assert!(swift.contains("public struct Row: View"), "{swift}");
+        assert!(swift.contains("public var title: String"), "{swift}");
+        assert!(swift.contains("public var selected: Bool"), "{swift}");
+        assert!(swift.contains("Text(title)"), "Text should not be wrapped in overrides?.text:\n{swift}");
+        assert!(swift.contains("Badge(label: \"Active\")"), "Child call must not pass overrides:\n{swift}");
+        assert!(
+            swift.contains("RoundedRectangle(cornerRadius: CGFloat(12), style: .continuous)"),
+            "style extends mixin must still flatten directly into SwiftUI modifiers:\n{swift}"
+        );
+        assert!(
+            swift.contains("public struct StaticBanner: View {\n\n    public init() {}"),
+            "zero-prop component without overrides should emit clean `public init() {{}}`:\n{swift}"
+        );
+        assert_swiftc_typechecks("dotwork_swiftui_no_overrides_proof.swift", swift);
+
+        // Authored `override` blocks must produce a clear diagnostic instead of being silently dropped.
+        let authored_override_src = r#"
+target swiftui
+
+public component Badge {
+  prop label: string = "New"
+  render Text badgeText { text label }
+}
+
+public component Row {
+  render HStack root {
+    Badge pill(label: "Active") {
+      override badgeText {
+        style { color: #0369a1 }
+      }
+    }
+  }
+}
+"#;
+        let ov_loader = MemoryFileLoader::default().with_file("row.pc", authored_override_src);
+        let ov_graph = PcGraph::load("row.pc", &ov_loader).expect("load row.pc");
+        let err = compile_swiftui_with_options(
+            &ov_graph,
+            &SwiftUiOptions {
+                emit_overrides: false,
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect_err("authored override block must error when emit_overrides is false");
+        assert!(
+            err.contains("--no-overrides") && err.contains("Badge"),
+            "expected clear --no-overrides diagnostic, got:\n{err}"
+        );
+    }
+
+    #[test]
+    fn swiftui_lowers_single_chained_tokenized_named_color_and_variant_box_shadows() {
+        let tokens_src = r#"
+public token shadowInk = rgba(0, 0, 0, 0.14)
+public token namedInk = black
+public token elevCard = 0 4px 12px var(shadowInk)
+public token bareLocalElev = 0 6px 16px namedInk
+public token keyBase = 0 2px 6px rgba(0, 0, 0, 0.1)
+public token keyAlias = var(keyBase)
+public token ambient = select(swiftui: 0 8px 20px #0000001a, html: 0 12px 32px #00000033)
+
+variant dark
+token variant dark {
+  shadowInk: rgba(0, 0, 0, 0.48)
+  namedInk: white
+}
+"#;
+        let card_src = r#"
+target swiftui
+import "./tokens.pc" as t
+
+public component ShadowCard {
+  prop none?: string
+  variant elevated
+  variant flat
+
+  render VStack root {
+    style {
+      background: #ffffff
+      borderRadius: 12px
+      boxShadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgb(0 0 0 / 12%), inset 0 1px 0 #ffffff20
+    }
+    VStack inner {
+      style {
+        background: #f8fafc
+        borderRadius: 8px
+        boxShadow: var(t.elevCard)
+      }
+      Text { text "Tokenized" }
+    }
+    VStack bareNamed {
+      style {
+        boxShadow: var(t.bareLocalElev)
+      }
+      Text { text "Bare local named color" }
+    }
+    VStack chainedSelect {
+      style {
+        boxShadow: var(t.keyAlias), var(t.ambient)
+      }
+      Text { text "Chained + select" }
+    }
+    VStack interactive {
+      style {
+        background: #ffffff
+        borderRadius: 8px
+        boxShadow: 0 2px 6px rgba(0, 0, 0, 0.1)
+      }
+      style variant elevated {
+        boxShadow: 0 10px 28px rgba(0, 0, 0, 0.22)
+      }
+      style variant flat {
+        boxShadow: none
+      }
+      Text { text "Variant" }
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default()
+            .with_file("tokens.pc", tokens_src)
+            .with_file("card.pc", card_src);
+        let graph = PcGraph::load("card.pc", &loader).expect("load card.pc");
+
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                emit_overrides: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile swiftui shadows");
+
+        let swift = &out.swift;
+        // 1. Multiple chained shadows on root (inset skipped in non-strict mode)
+        assert!(
+            swift.contains(".shadow(color: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.0600), radius: 2, x: 0, y: 1)"),
+            "missing first chained shadow:\n{swift}"
+        );
+        assert!(
+            swift.contains(".shadow(color: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.1200), radius: 24, x: 0, y: 8)"),
+            "missing second chained shadow (CSS Color 4 rgb syntax):\n{swift}"
+        );
+        let clip_idx = swift
+            .find(".clipShape(RoundedRectangle(cornerRadius: CGFloat(12)")
+            .expect("clipShape");
+        let shadow_idx = swift
+            .find(".shadow(color: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.0600)")
+            .expect("shadow");
+        assert!(
+            clip_idx < shadow_idx,
+            ".shadow(...) must be emitted after .clipShape(...):\n{swift}"
+        );
+
+        // 2. Tokenized shadows (including bare-keyword named CSS color token!) read reactive @Environment
+        assert!(
+            swift.contains(".shadow(color: _pcEnvTheme.shadowInk, radius: 12, x: 0, y: 4)"),
+            "missing reactive theme color inside tokenized shadow:\n{swift}"
+        );
+        assert!(
+            swift.contains(".shadow(color: _pcEnvTheme.namedInk, radius: 16, x: 0, y: 6)"),
+            "bare-keyword named color token inside boxShadow must remain reactive:\n{swift}"
+        );
+
+        // 3. Chained alias + select(...) inside comma-separated boxShadow list
+        assert!(
+            swift.contains(".shadow(color: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.1000), radius: 6, x: 0, y: 2)"),
+            "missing chained alias shadow layer:\n{swift}"
+        );
+        assert!(
+            swift.contains(".shadow(color: Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.1020), radius: 20, x: 0, y: 8)"),
+            "missing select(...) shadow layer:\n{swift}"
+        );
+
+        // 4. Variant-layered shadow (even with optional prop named `none?`)
+        assert!(
+            swift.contains("flat ? Color.clear :"),
+            "missing flat->none shadow reset:\n{swift}"
+        );
+        assert!(
+            swift.contains("elevated ? CGFloat(28) : CGFloat(6)"),
+            "missing elevated shadow radius ternary:\n{swift}"
+        );
+
+        assert_swiftc_typechecks("dotwork_swiftui_issue10_proof.swift", swift);
+
+        // 5. `strict_native: true` must diagnose `inset` and non-zero `spread` instead of silently dropping them.
+        let strict_src = r#"
+target swiftui
+public component StrictShadows {
+  render VStack root {
+    style {
+      boxShadow: 0 0 0 2px #0000ff, inset 0 1px 0 #ffffff40
+    }
+    Text { text "Ring" }
+  }
+}
+"#;
+        let strict_loader = MemoryFileLoader::default().with_file("strict.pc", strict_src);
+        let strict_graph = PcGraph::load("strict.pc", &strict_loader).expect("load strict.pc");
+        let err = compile_swiftui_with_options(
+            &strict_graph,
+            &SwiftUiOptions {
+                strict_native: true,
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect_err("strict_native must diagnose inset and non-zero spread shadows");
+        assert!(
+            err.contains("spread") && err.contains("inset"),
+            "expected both spread and inset diagnostics, got:\n{err}"
+        );
+    }
 }

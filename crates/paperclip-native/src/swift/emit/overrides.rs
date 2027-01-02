@@ -4,6 +4,9 @@ use super::*;
 impl<'a> SwiftCtx<'a> {
     pub(in crate::swift) fn build_override_surface(&self, file: &str, comp: &ComponentDecl) -> SwiftOverrideSurface {
         let mut surface = SwiftOverrideSurface::default();
+        if !self.options.emit_overrides {
+            return surface;
+        }
         let mut used_fields = BTreeSet::new();
 
         for part in paperclip::collect_overridable_parts(self.graph, file, comp) {
@@ -226,13 +229,15 @@ impl<'a> SwiftCtx<'a> {
                             let mut child_prop_types: BTreeMap<String, (Option<TypeExpr>, String)> =
                                 BTreeMap::new();
                             let mut child_used: BTreeSet<String> = [
-                                "overrides".to_string(),
                                 "content".to_string(),
                                 "body".to_string(),
                                 "id".to_string(),
                             ]
                             .into_iter()
                             .collect();
+                            if !ctx.build_override_surface(&target_file, target_comp).is_empty() {
+                                child_used.insert("overrides".to_string());
+                            }
                             for (_, p) in target_comp.all_props() {
                                 let base_ty = match &p.type_expr {
                                     Some(te) => ctx.swift_type_for_expr(te),

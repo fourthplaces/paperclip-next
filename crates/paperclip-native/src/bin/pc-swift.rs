@@ -1,16 +1,16 @@
 //! CLI compiler from Paperclip (`.pc`) to Apple Swift 6 + SwiftUI (`pc-swift`).
 //!
 //! Usage:
-//!   pc-swift [--out <path>] [--check <path>] [--typecheck] [--skip-validate] <file.pc>
+//!   pc-swift [--out <path>] [--check <path>] [--tokens-only] [--no-overrides] [--typecheck] [--skip-validate] <file.pc>
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use paperclip_native::cli::{emit_or_check, load_and_validate};
-use paperclip_native::compile_swiftui;
+use paperclip_native::{compile_swiftui_with_options, SwiftUiOptions};
 
 const USAGE: &str =
-    "Usage: pc-swift [--out <path>] [--check <path>] [--typecheck] [--skip-validate] <file.pc>";
+    "Usage: pc-swift [--out <path>] [--check <path>] [--tokens-only] [--no-overrides] [--typecheck] [--skip-validate] <file.pc>";
 
 fn run_swift6_typecheck(swift_source: &str, entry_label: &str) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
@@ -61,6 +61,7 @@ fn run_swift6_typecheck(swift_source: &str, entry_label: &str) -> Result<(), Str
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut options = SwiftUiOptions::default();
     let mut out_path: Option<PathBuf> = None;
     let mut check_path: Option<PathBuf> = None;
     let mut typecheck = false;
@@ -85,6 +86,14 @@ fn main() -> ExitCode {
                 };
                 check_path = Some(PathBuf::from(val));
                 i += 2;
+            }
+            "--tokens-only" => {
+                options.tokens_only = true;
+                i += 1;
+            }
+            "--no-overrides" => {
+                options.emit_overrides = false;
+                i += 1;
             }
             "--typecheck" => {
                 typecheck = true;
@@ -123,7 +132,7 @@ fn main() -> ExitCode {
         Err(code) => return code,
     };
 
-    let compiled = match compile_swiftui(&graph) {
+    let compiled = match compile_swiftui_with_options(&graph, &options) {
         Ok(out) => out,
         Err(e) => {
             eprintln!("pc-swift: {e}");
@@ -142,8 +151,20 @@ fn main() -> ExitCode {
         }
     }
 
+    let mut flag_hints = Vec::new();
+    if options.tokens_only {
+        flag_hints.push("--tokens-only");
+    }
+    if !options.emit_overrides {
+        flag_hints.push("--no-overrides");
+    }
+    let flags_str = if flag_hints.is_empty() {
+        String::new()
+    } else {
+        format!("{} ", flag_hints.join(" "))
+    };
     let regen_hint = format!(
-        "pc-swift --out {} {}",
+        "pc-swift {flags_str}--out {} {}",
         check_path
             .as_ref()
             .map(|p| p.display().to_string())

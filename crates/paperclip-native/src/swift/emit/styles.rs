@@ -329,6 +329,11 @@ impl<'a> SwiftCtx<'a> {
             ));
         }
 
+        // CSS `boxShadow` / `box-shadow` -> chained SwiftUI `.shadow(color:radius:x:y:)`
+        // Placed after `.background`, `.clipShape`, and `.overlay` so drop shadows are cast by
+        // the clipped/bordered surface and never clipped away.
+        self.emit_swift_box_shadows(file, comp, el, indent, prop_types, out);
+
         // Native iOS 44pt minimum hit target (`hitTarget: 44px`)
         if let Some(ht_s) = self.swift_layered_style_expr(
             file,
@@ -831,6 +836,182 @@ impl<'a> SwiftCtx<'a> {
             }
         }
         Some((sym, false))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::swift) fn emit_swift_box_shadows(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        el: &ElementNode,
+        indent: usize,
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+        out: &mut String,
+    ) {
+        let (base_raw, overrides_raw) =
+            self.collect_flattened_style_layers(file, el, &["boxShadow", "box-shadow"]);
+        if base_raw.is_none() && overrides_raw.is_empty() {
+            return;
+        }
+        let pad = "    ".repeat(indent);
+        let chain = self.effective_target_chain();
+
+        let check_and_filter_layers = |layers: Vec<crate::shadow::ParsedBoxShadow>| -> Vec<crate::shadow::ParsedBoxShadow> {
+            let mut outer = Vec::with_capacity(layers.len());
+            for layer in layers {
+                if layer.inset {
+                    if self.options.strict_native {
+                        self.strict_errors.borrow_mut().push(format!(
+                            "{}:{}: Unsupported `inset` boxShadow on `{}` in `{}`: SwiftUI `.shadow(...)` only supports outer drop shadows.",
+                            file,
+                            el.span.line,
+                            el.tag,
+                            comp.name
+                        ));
+                    }
+                    continue;
+                }
+                if self.options.strict_native && layer.spread_radius.abs() > 1e-6 {
+                    self.strict_errors.borrow_mut().push(format!(
+                        "{}:{}: Unsupported non-zero boxShadow spread ({}px) on `{}` in `{}`: SwiftUI `.shadow(...)` does not support CSS spread radius.",
+                        file,
+                        el.span.line,
+                        format_num(layer.spread_radius),
+                        el.tag,
+                        comp.name
+                    ));
+                }
+                outer.push(layer);
+            }
+            outer
+        };
+
+        let base_layers: Option<Vec<crate::shadow::ParsedBoxShadow>> = base_raw
+            .as_ref()
+            .and_then(|(bf, expr)| crate::shadow::parse_box_shadows(self.graph, bf, expr, &chain))
+            .map(&check_and_filter_layers);
+
+        let valid_overrides: Vec<(String, Vec<crate::shadow::ParsedBoxShadow>)> = overrides_raw
+            .into_iter()
+            .filter_map(|(combos, owner_f, v)| {
+                let cond = swift_variant_combos_cond(comp, &combos)?;
+                let parsed = crate::shadow::parse_box_shadows(self.graph, &owner_f, v, &chain)?;
+                Some((cond, check_and_filter_layers(parsed)))
+            })
+            .collect();
+
+        let resolve_shadow_color = |layer: &crate::shadow::ParsedBoxShadow| -> Option<String> {
+            layer.color.as_ref().map(|c| {
+                if layer.owner_file == file {
+                    self.swift_style_value(
+                        &layer.owner_file,
+                        comp,
+                        c,
+                        PrimitiveType::Color,
+                        prop_types,
+                    )
+                } else {
+                    self.swift_expr_for_type(
+                        &layer.owner_file,
+                        c,
+                        Some(&TypeExpr::Primitive {
+                            primitive: PrimitiveType::Color,
+                        }),
+                    )
+                }
+            })
+        };
+
+        if valid_overrides.is_empty() {
+            if let Some(layers) = base_layers {
+                for layer in layers {
+                    let radius = format_num(layer.blur_radius);
+                    let x = format_num(layer.offset_x);
+                    let y = format_num(layer.offset_y);
+                    if let Some(color_s) = resolve_shadow_color(&layer) {
+                        out.push_str(&format!(
+                            "\n{pad}.shadow(color: {color_s}, radius: {radius}, x: {x}, y: {y})"
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "\n{pad}.shadow(radius: {radius}, x: {x}, y: {y})"
+                        ));
+                    }
+                }
+            }
+            return;
+        }
+
+        let base_slice = base_layers.as_deref().unwrap_or(&[]);
+        let max_layers = valid_overrides
+            .iter()
+            .map(|(_, ls)| ls.len())
+            .fold(base_slice.len(), usize::max);
+        if max_layers == 0 {
+            return;
+        }
+
+        let default_shadow_color = "Color(.sRGBLinear, white: 0, opacity: 0.33)";
+        let layer_color = |layer: &crate::shadow::ParsedBoxShadow| -> String {
+            resolve_shadow_color(layer).unwrap_or_else(|| default_shadow_color.to_string())
+        };
+        let cgfloat_lit = |v: f64| -> String { format!("CGFloat({})", format_num(v)) };
+        let fold_ternary = |mut acc: String, pairs: Vec<(String, String)>| -> String {
+            for (cond, val) in pairs {
+                if val != acc {
+                    acc = format!("({cond} ? {val} : {acc})");
+                }
+            }
+            acc
+        };
+
+        for idx in 0..max_layers {
+            let (base_c, base_r, base_x, base_y) = match base_slice.get(idx) {
+                Some(l) => (
+                    layer_color(l),
+                    cgfloat_lit(l.blur_radius),
+                    cgfloat_lit(l.offset_x),
+                    cgfloat_lit(l.offset_y),
+                ),
+                None => (
+                    "Color.clear".to_string(),
+                    "CGFloat(0)".to_string(),
+                    "CGFloat(0)".to_string(),
+                    "CGFloat(0)".to_string(),
+                ),
+            };
+            let mut c_pairs = Vec::with_capacity(valid_overrides.len());
+            let mut r_pairs = Vec::with_capacity(valid_overrides.len());
+            let mut x_pairs = Vec::with_capacity(valid_overrides.len());
+            let mut y_pairs = Vec::with_capacity(valid_overrides.len());
+            for (cond, ls) in &valid_overrides {
+                let (c, r, x, y) = match ls.get(idx) {
+                    Some(l) => (
+                        layer_color(l),
+                        cgfloat_lit(l.blur_radius),
+                        cgfloat_lit(l.offset_x),
+                        cgfloat_lit(l.offset_y),
+                    ),
+                    None => (
+                        "Color.clear".to_string(),
+                        "CGFloat(0)".to_string(),
+                        "CGFloat(0)".to_string(),
+                        "CGFloat(0)".to_string(),
+                    ),
+                };
+                c_pairs.push((cond.clone(), c));
+                r_pairs.push((cond.clone(), r));
+                x_pairs.push((cond.clone(), x));
+                y_pairs.push((cond.clone(), y));
+            }
+            let color_s = fold_ternary(base_c, c_pairs);
+            let radius_s = fold_ternary(base_r, r_pairs);
+            let x_s = fold_ternary(base_x, x_pairs);
+            let y_s = fold_ternary(base_y, y_pairs);
+            out.push_str(&format!(
+                "\n{pad}.shadow(color: {color_s}, radius: {radius_s}, x: {x_s}, y: {y_s})"
+            ));
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
