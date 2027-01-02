@@ -223,23 +223,28 @@ impl<'a> SwiftCtx<'a> {
 
         let typo = extract_typography(self.graph, file, &el.styles);
         let is_text_el = matches!(el.tag.as_str(), "Text" | "Label");
-        let (typo_emitted_color, typo_emitted_font_size) = self.emit_swift_typography_modifiers(
-            file,
-            comp,
-            &typo,
-            indent,
-            prop_types,
-            !emitted_fg,
-            is_text_el,
-            ov_field,
-            out,
-        );
+        let (typo_emitted_color, typo_emitted_font_size, typo_emitted_font_weight) =
+            self.emit_swift_typography_modifiers(
+                file,
+                comp,
+                &el.styles,
+                &typo,
+                indent,
+                prop_types,
+                !emitted_fg,
+                is_text_el,
+                ov_field,
+                out,
+            );
         if ov_patch.is_some() {
             if typo_emitted_color && !skip_flags.contains(&".color") {
                 skip_flags.push(".color");
             }
             if typo_emitted_font_size {
                 skip_flags.push(".fontSize");
+            }
+            if typo_emitted_font_weight {
+                skip_flags.push(".fontWeight");
             }
         }
 
@@ -833,6 +838,7 @@ impl<'a> SwiftCtx<'a> {
         &self,
         comp_file: &str,
         comp: &ComponentDecl,
+        styles: &[StyleBlock],
         typo: &ResolvedTypography<'_>,
         indent: usize,
         prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
@@ -840,10 +846,39 @@ impl<'a> SwiftCtx<'a> {
         is_text_node: bool,
         override_field: Option<&str>,
         out: &mut String,
-    ) -> (bool, bool) {
-        if typo.is_empty() {
-            return (false, false);
+    ) -> (bool, bool, bool) {
+        let variant_blocks = self.collect_variant_style_blocks(comp_file, comp, styles);
+        let weight_layer =
+            self.swift_layered_font_weight(comp_file, typo, &variant_blocks, prop_types);
+        let size_layer =
+            self.swift_layered_font_size(comp_file, typo, &variant_blocks, prop_types);
+        let (italic_layer, underline_layer, strike_layer) =
+            self.swift_layered_text_decorations(typo, &variant_blocks);
+        let layered_color = if emit_color {
+            self.swift_layered_style_expr_from_blocks(
+                comp_file,
+                comp,
+                styles,
+                &["color"],
+                PrimitiveType::Color,
+                "Color.primary",
+                prop_types,
+            )
+        } else {
+            None
+        };
+
+        if typo.is_empty()
+            && matches!(weight_layer, SwiftFontWeightExpr::None)
+            && matches!(size_layer, SwiftFontSizeExpr::None)
+            && layered_color.is_none()
+            && italic_layer == SwiftBoolLayer::AlwaysFalse
+            && underline_layer == SwiftBoolLayer::AlwaysFalse
+            && strike_layer == SwiftBoolLayer::AlwaysFalse
+        {
+            return (false, false, false);
         }
+
         let pad = "    ".repeat(indent);
         let ov_patch = override_field.map(|f| {
             format!(
@@ -860,12 +895,35 @@ impl<'a> SwiftCtx<'a> {
         };
 
         let mut emitted_font_size = false;
-        let reactive_weight_expr = typo
-            .font_weight_decl
-            .as_ref()
-            .and_then(|d| self.swift_reactive_font_weight_decl(comp_file, d, prop_types));
-        let weight_expr: Option<String> = reactive_weight_expr
-            .or_else(|| typo.font_weight.map(|w| swift_font_weight(w).to_string()));
+        let mut emitted_font_weight = false;
+        let (inline_weight, modifier_weight) = match weight_layer {
+            SwiftFontWeightExpr::None => (None, None),
+            SwiftFontWeightExpr::Static(w_dot) => {
+                if let Some(ref ovp) = ov_patch {
+                    let expr = format!("{ovp}.fontWeight ?? Font.Weight{w_dot}");
+                    (Some(expr.clone()), Some(expr))
+                } else {
+                    (Some(w_dot.to_string()), Some(w_dot.to_string()))
+                }
+            }
+            SwiftFontWeightExpr::DynamicNonOptional(expr) => {
+                if let Some(ref ovp) = ov_patch {
+                    let wrapped = format!("{ovp}.fontWeight ?? {expr}");
+                    (Some(wrapped.clone()), Some(wrapped))
+                } else {
+                    (Some(expr.clone()), Some(expr))
+                }
+            }
+            SwiftFontWeightExpr::DynamicOptional(expr) => {
+                if let Some(ref ovp) = ov_patch {
+                    let wrapped = format!("{ovp}.fontWeight ?? {expr}");
+                    (None, Some(wrapped))
+                } else {
+                    (None, Some(expr))
+                }
+            }
+        };
+
         let family_lower = typo
             .font_family
             .as_deref()
@@ -874,11 +932,13 @@ impl<'a> SwiftCtx<'a> {
             .font_size_decl
             .as_ref()
             .and_then(|d| self.swift_reactive_length_decl(comp_file, d, prop_types));
-        let base_size_expr: Option<String> = reactive_size_expr
-            .clone()
-            .or_else(|| typo.font_size_pt.map(format_num));
+        let fixed_size_expr: Option<String> = match &size_layer {
+            SwiftFontSizeExpr::Fixed(s) => Some(s.clone()),
+            SwiftFontSizeExpr::Optional(opt_s) => Some(format!("({opt_s} ?? CGFloat(14))")),
+            SwiftFontSizeExpr::None => None,
+        };
         let size_expr_or_default = || {
-            wrap_size(base_size_expr.clone().unwrap_or_else(|| "14".to_string()))
+            wrap_size(fixed_size_expr.clone().unwrap_or_else(|| "14".to_string()))
         };
         let reactive_family = typo.font_family_decl.as_ref().and_then(|d| {
             self.swift_reactive_font_family_decl(comp_file, d, family_lower.as_deref(), prop_types)
@@ -888,8 +948,9 @@ impl<'a> SwiftCtx<'a> {
         if let Some(ref ts) = typo.text_style {
             if let Some(swift_ts) = swift_dynamic_text_style(ts) {
                 out.push_str(&format!("\n{pad}.font({swift_ts})"));
-                if let Some(ref w) = weight_expr {
+                if let Some(ref w) = modifier_weight {
                     out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                    emitted_font_weight = true;
                 }
                 if let Some(ref des) = typo.font_design {
                     let d_tok = match des.as_str() {
@@ -917,10 +978,11 @@ impl<'a> SwiftCtx<'a> {
             let sz = size_expr_or_default();
             emitted_font_size = true;
             if use_dynamic_helper {
-                if let Some(ref w) = weight_expr {
+                if let Some(ref w) = modifier_weight {
                     out.push_str(&format!(
                         "\n{pad}.font(_pcFont(family: {fam_expr}, size: {sz}, weight: {w}))"
                     ));
+                    emitted_font_weight = true;
                 } else {
                     out.push_str(&format!(
                         "\n{pad}.font(_pcFont(family: {fam_expr}, size: {sz}))"
@@ -928,8 +990,9 @@ impl<'a> SwiftCtx<'a> {
                 }
             } else {
                 out.push_str(&format!("\n{pad}.font(.custom({fam_expr}, size: {sz}))"));
-                if let Some(ref w) = weight_expr {
+                if let Some(ref w) = modifier_weight {
                     out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                    emitted_font_weight = true;
                 }
             }
         } else {
@@ -937,40 +1000,76 @@ impl<'a> SwiftCtx<'a> {
                 Some("monospace" | "ui-monospace" | "sf mono" | "menlo" | "courier") => {
                     let sz = size_expr_or_default();
                     emitted_font_size = true;
-                    if let Some(ref w) = weight_expr {
+                    if let Some(ref w) = inline_weight {
                         out.push_str(&format!(
                             "\n{pad}.font(.system(size: {sz}, weight: {w}, design: .monospaced))"
                         ));
+                        emitted_font_weight = true;
                     } else {
                         out.push_str(&format!(
                             "\n{pad}.font(.system(size: {sz}, design: .monospaced))"
                         ));
+                        if let Some(ref w) = modifier_weight {
+                            out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                            emitted_font_weight = true;
+                        }
                     }
                 }
                 Some("serif" | "ui-serif" | "georgia" | "new york") => {
                     let sz = size_expr_or_default();
                     emitted_font_size = true;
-                    if let Some(ref w) = weight_expr {
+                    if let Some(ref w) = inline_weight {
                         out.push_str(&format!(
                             "\n{pad}.font(.system(size: {sz}, weight: {w}, design: .serif))"
                         ));
+                        emitted_font_weight = true;
                     } else {
                         out.push_str(&format!(
                             "\n{pad}.font(.system(size: {sz}, design: .serif))"
                         ));
+                        if let Some(ref w) = modifier_weight {
+                            out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                            emitted_font_weight = true;
+                        }
                     }
                 }
                 None | Some("system-ui" | "sans-serif" | "-apple-system" | "sf pro") => {
-                    if let Some(ref sz_base) = base_size_expr {
-                        let sz = wrap_size(sz_base.clone());
-                        emitted_font_size = true;
-                        if let Some(ref w) = weight_expr {
-                            out.push_str(&format!("\n{pad}.font(.system(size: {sz}, weight: {w}))"));
-                        } else {
-                            out.push_str(&format!("\n{pad}.font(.system(size: {sz}))"));
+                    match &size_layer {
+                        SwiftFontSizeExpr::Fixed(sz_raw) => {
+                            let sz = wrap_size(sz_raw.clone());
+                            emitted_font_size = true;
+                            if let Some(ref w) = inline_weight {
+                                out.push_str(&format!(
+                                    "\n{pad}.font(.system(size: {sz}, weight: {w}))"
+                                ));
+                                emitted_font_weight = true;
+                            } else {
+                                out.push_str(&format!("\n{pad}.font(.system(size: {sz}))"));
+                                if let Some(ref w) = modifier_weight {
+                                    out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                                    emitted_font_weight = true;
+                                }
+                            }
                         }
-                    } else if let Some(ref w) = weight_expr {
-                        out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                        SwiftFontSizeExpr::Optional(opt_sz) => {
+                            self.uses_opt_font_size_helper.set(true);
+                            let sz_arg = wrap_size(opt_sz.clone());
+                            emitted_font_size = true;
+                            if let Some(ref w) = modifier_weight {
+                                out.push_str(&format!(
+                                    "\n{pad}._pcOptFontSize({sz_arg}, weight: {w})"
+                                ));
+                                emitted_font_weight = true;
+                            } else {
+                                out.push_str(&format!("\n{pad}._pcOptFontSize({sz_arg})"));
+                            }
+                        }
+                        SwiftFontSizeExpr::None => {
+                            if let Some(ref w) = modifier_weight {
+                                out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                                emitted_font_weight = true;
+                            }
+                        }
                     }
                 }
                 Some(_) => {
@@ -982,8 +1081,9 @@ impl<'a> SwiftCtx<'a> {
                             escape_swift_str(fam)
                         ));
                     }
-                    if let Some(ref w) = weight_expr {
+                    if let Some(ref w) = modifier_weight {
                         out.push_str(&format!("\n{pad}.fontWeight({w})"));
+                        emitted_font_weight = true;
                     }
                 }
             }
@@ -994,9 +1094,12 @@ impl<'a> SwiftCtx<'a> {
 
         let mut emitted_color = false;
         if emit_color {
-            if let Some(ref c) = typo.color {
-                let fg_s =
-                    self.swift_style_value(&c.file, comp, c.expr, PrimitiveType::Color, prop_types);
+            let fg_opt = layered_color.or_else(|| {
+                typo.color.as_ref().map(|c| {
+                    self.swift_style_value(&c.file, comp, c.expr, PrimitiveType::Color, prop_types)
+                })
+            });
+            if let Some(fg_s) = fg_opt {
                 if let Some(ref ovp) = ov_patch {
                     out.push_str(&format!("\n{pad}.foregroundStyle({ovp}.color ?? ({fg_s}))"));
                 } else {
@@ -1006,15 +1109,22 @@ impl<'a> SwiftCtx<'a> {
             }
         }
 
-        if typo.italic == Some(true) {
-            out.push_str(&format!("\n{pad}.italic()"));
+        match italic_layer {
+            SwiftBoolLayer::AlwaysTrue => out.push_str(&format!("\n{pad}.italic()")),
+            SwiftBoolLayer::Conditional(cond) => out.push_str(&format!("\n{pad}.italic({cond})")),
+            SwiftBoolLayer::AlwaysFalse => {}
         }
-        if let Some(ref dec) = typo.text_decoration {
-            if dec == "underline" {
-                out.push_str(&format!("\n{pad}.underline()"));
-            } else if dec == "line-through" {
-                out.push_str(&format!("\n{pad}.strikethrough()"));
+        match underline_layer {
+            SwiftBoolLayer::AlwaysTrue => out.push_str(&format!("\n{pad}.underline()")),
+            SwiftBoolLayer::Conditional(cond) => out.push_str(&format!("\n{pad}.underline({cond})")),
+            SwiftBoolLayer::AlwaysFalse => {}
+        }
+        match strike_layer {
+            SwiftBoolLayer::AlwaysTrue => out.push_str(&format!("\n{pad}.strikethrough()")),
+            SwiftBoolLayer::Conditional(cond) => {
+                out.push_str(&format!("\n{pad}.strikethrough({cond})"));
             }
+            SwiftBoolLayer::AlwaysFalse => {}
         }
         let reactive_ls_raw = typo
             .letter_spacing_decl
@@ -1106,7 +1216,346 @@ impl<'a> SwiftCtx<'a> {
                 out.push_str(&format!("\n{pad}.lineLimit({lines})"));
             }
         }
-        (emitted_color, emitted_font_size)
+        (emitted_color, emitted_font_size, emitted_font_weight)
+    }
+
+    fn collect_normalized_style_block<'b>(
+        &'b self,
+        from_file: &str,
+        sb: &'b StyleBlock,
+        out: &mut BTreeMap<String, (String, &'b Expr)>,
+        visited: &mut BTreeSet<String>,
+    ) {
+        for ext in &sb.extends {
+            let key = format!("{from_file}::{}", ext.display());
+            if !visited.insert(key) {
+                continue;
+            }
+            if let Some((target_file, mixin)) = self.graph.resolve_style_mixin(from_file, ext) {
+                self.collect_normalized_style_block(&target_file, mixin, out, visited);
+            }
+        }
+        for d in &sb.declarations {
+            out.insert(
+                crate::typography::normalize_key(&d.name),
+                (from_file.to_string(), &d.value),
+            );
+        }
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn collect_variant_style_blocks<'b>(
+        &'b self,
+        file: &str,
+        comp: &ComponentDecl,
+        styles: &'b [StyleBlock],
+    ) -> Vec<(String, BTreeMap<String, (String, &'b Expr)>)> {
+        let mut out = Vec::new();
+        for sb in styles {
+            if sb.pseudo.is_some() || sb.global_target.is_some() {
+                continue;
+            }
+            if !sb.variant_combos.is_empty() {
+                let Some(cond) = swift_variant_combos_cond(comp, &sb.variant_combos) else {
+                    continue;
+                };
+                let mut flat = BTreeMap::new();
+                let mut visited = BTreeSet::new();
+                self.collect_normalized_style_block(file, sb, &mut flat, &mut visited);
+                out.push((cond, flat));
+            } else {
+                for ext in &sb.extends {
+                    if let Some((mixin_file, mixin)) = self.graph.resolve_style_mixin(file, ext) {
+                        for nested in &mixin.nested_styles {
+                            if nested.pseudo.is_some()
+                                || nested.global_target.is_some()
+                                || nested.variant_combos.is_empty()
+                            {
+                                continue;
+                            }
+                            let Some(cond) =
+                                swift_variant_combos_cond(comp, &nested.variant_combos)
+                            else {
+                                continue;
+                            };
+                            let mut nflat = BTreeMap::new();
+                            let mut nvisited = BTreeSet::new();
+                            self.collect_normalized_style_block(
+                                &mixin_file,
+                                nested,
+                                &mut nflat,
+                                &mut nvisited,
+                            );
+                            out.push((cond, nflat));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn swift_layered_font_weight(
+        &self,
+        comp_file: &str,
+        typo: &ResolvedTypography<'_>,
+        variant_blocks: &[(String, BTreeMap<String, (String, &Expr)>)],
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+    ) -> SwiftFontWeightExpr {
+        let chain = self.effective_target_chain();
+        let mut overrides: Vec<(&str, String)> = Vec::new();
+        for (cond, flat) in variant_blocks {
+            let weight_expr_opt: Option<String> = flat
+                .get("font-weight")
+                .and_then(|(owner_f, expr)| {
+                    let decl = crate::typography::ResolvedDecl {
+                        file: owner_f.clone(),
+                        expr,
+                    };
+                    if let Some(reactive) =
+                        self.swift_reactive_font_weight_decl(comp_file, &decl, prop_types)
+                    {
+                        return Some(reactive);
+                    }
+                    let resolved = paperclip::resolve_select_expr(
+                        &self.graph.resolve_expr(owner_f, expr),
+                        &chain,
+                    );
+                    crate::typography::parse_font_weight(&resolved)
+                        .map(|w| format!("Font.Weight{}", swift_font_weight(w)))
+                })
+                .or_else(|| {
+                    flat.get("font").and_then(|(owner_f, expr)| {
+                        let resolved_font = self.graph.resolve_expr(owner_f, expr);
+                        let w_expr = crate::typography::extract_font_shorthand_field(
+                            &resolved_font,
+                            "weight",
+                        )?;
+                        let resolved = paperclip::resolve_select_expr(
+                            &self.graph.resolve_expr(owner_f, &w_expr),
+                            &chain,
+                        );
+                        crate::typography::parse_font_weight(&resolved)
+                            .map(|w| format!("Font.Weight{}", swift_font_weight(w)))
+                    })
+                });
+            if let Some(w) = weight_expr_opt {
+                overrides.push((cond.as_str(), w));
+            }
+        }
+
+        let base_reactive = typo
+            .font_weight_decl
+            .as_ref()
+            .and_then(|d| self.swift_reactive_font_weight_decl(comp_file, d, prop_types));
+
+        match (base_reactive, typo.font_weight, overrides.is_empty()) {
+            (None, None, true) => SwiftFontWeightExpr::None,
+            (Some(base_r), _, true) => SwiftFontWeightExpr::DynamicNonOptional(base_r),
+            (None, Some(bw), true) => SwiftFontWeightExpr::Static(swift_font_weight(bw)),
+            (Some(mut acc), _, false) => {
+                for (cond, w_s) in overrides {
+                    acc = format!("({cond} ? {w_s} : {acc})");
+                }
+                SwiftFontWeightExpr::DynamicNonOptional(acc)
+            }
+            (None, Some(bw), false) => {
+                let mut acc = format!("Font.Weight{}", swift_font_weight(bw));
+                for (cond, w_s) in overrides {
+                    acc = format!("({cond} ? {w_s} : {acc})");
+                }
+                SwiftFontWeightExpr::DynamicNonOptional(acc)
+            }
+            (None, None, false) => {
+                let mut acc = "nil".to_string();
+                for (cond, w_s) in overrides {
+                    acc = format!("({cond} ? {w_s} : {acc})");
+                }
+                SwiftFontWeightExpr::DynamicOptional(acc)
+            }
+        }
+    }
+
+    fn swift_layered_font_size(
+        &self,
+        comp_file: &str,
+        typo: &ResolvedTypography<'_>,
+        variant_blocks: &[(String, BTreeMap<String, (String, &Expr)>)],
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+    ) -> SwiftFontSizeExpr {
+        let chain = self.effective_target_chain();
+        let mut overrides: Vec<(&str, String)> = Vec::new();
+        for (cond, flat) in variant_blocks {
+            let size_expr_opt: Option<String> = flat
+                .get("font-size")
+                .and_then(|(owner_f, expr)| {
+                    let decl = crate::typography::ResolvedDecl {
+                        file: owner_f.clone(),
+                        expr,
+                    };
+                    if let Some(reactive) =
+                        self.swift_reactive_length_decl(comp_file, &decl, prop_types)
+                    {
+                        return Some(reactive);
+                    }
+                    let resolved = paperclip::resolve_select_expr(
+                        &self.graph.resolve_expr(owner_f, expr),
+                        &chain,
+                    );
+                    crate::typography::parse_font_size_pt(&resolved)
+                        .map(|sz| format!("CGFloat({})", format_num(sz)))
+                })
+                .or_else(|| {
+                    flat.get("font").and_then(|(owner_f, expr)| {
+                        let resolved_font = self.graph.resolve_expr(owner_f, expr);
+                        let sz_expr = crate::typography::extract_font_shorthand_field(
+                            &resolved_font,
+                            "size",
+                        )?;
+                        let resolved = paperclip::resolve_select_expr(
+                            &self.graph.resolve_expr(owner_f, &sz_expr),
+                            &chain,
+                        );
+                        crate::typography::parse_font_size_pt(&resolved)
+                            .map(|sz| format!("CGFloat({})", format_num(sz)))
+                    })
+                });
+            if let Some(sz) = size_expr_opt {
+                overrides.push((cond.as_str(), sz));
+            }
+        }
+
+        let base_reactive = typo
+            .font_size_decl
+            .as_ref()
+            .and_then(|d| self.swift_reactive_length_decl(comp_file, d, prop_types));
+        let base_expr: Option<String> = base_reactive.or_else(|| {
+            typo.font_size_pt.map(|pt| {
+                if overrides.is_empty() {
+                    format_num(pt)
+                } else {
+                    format!("CGFloat({})", format_num(pt))
+                }
+            })
+        });
+
+        match (base_expr, overrides.is_empty()) {
+            (None, true) => SwiftFontSizeExpr::None,
+            (Some(b), true) => SwiftFontSizeExpr::Fixed(b),
+            (Some(mut acc), false) => {
+                for (cond, sz) in overrides {
+                    acc = format!("({cond} ? {sz} : {acc})");
+                }
+                SwiftFontSizeExpr::Fixed(acc)
+            }
+            (None, false) => {
+                let mut acc = "nil".to_string();
+                for (cond, sz) in overrides {
+                    acc = format!("({cond} ? {sz} : {acc})");
+                }
+                SwiftFontSizeExpr::Optional(acc)
+            }
+        }
+    }
+
+    fn swift_layered_text_decorations(
+        &self,
+        typo: &ResolvedTypography<'_>,
+        variant_blocks: &[(String, BTreeMap<String, (String, &Expr)>)],
+    ) -> (SwiftBoolLayer, SwiftBoolLayer, SwiftBoolLayer) {
+        let chain = self.effective_target_chain();
+        let mut italic_ov: Vec<(String, bool)> = Vec::new();
+        let mut underline_ov: Vec<(String, bool)> = Vec::new();
+        let mut strike_ov: Vec<(String, bool)> = Vec::new();
+
+        for (cond, flat) in variant_blocks {
+            if let Some((owner_f, expr)) = flat.get("font-style") {
+                let resolved = paperclip::resolve_select_expr(
+                    &self.graph.resolve_expr(owner_f, expr),
+                    &chain,
+                );
+                if let Some(s) = resolved.as_str_like() {
+                    let lower = s.trim().to_ascii_lowercase();
+                    if lower == "italic" || lower == "oblique" {
+                        italic_ov.push((cond.clone(), true));
+                    } else if lower == "normal" {
+                        italic_ov.push((cond.clone(), false));
+                    }
+                }
+            }
+            if let Some((owner_f, expr)) = flat.get("text-decoration") {
+                let resolved = paperclip::resolve_select_expr(
+                    &self.graph.resolve_expr(owner_f, expr),
+                    &chain,
+                );
+                if let Some(s) = resolved.as_str_like() {
+                    let lower = s.trim().to_ascii_lowercase();
+                    if lower.contains("underline") {
+                        underline_ov.push((cond.clone(), true));
+                        strike_ov.push((cond.clone(), false));
+                    } else if lower.contains("line-through") {
+                        underline_ov.push((cond.clone(), false));
+                        strike_ov.push((cond.clone(), true));
+                    } else if lower == "none" {
+                        underline_ov.push((cond.clone(), false));
+                        strike_ov.push((cond.clone(), false));
+                    }
+                }
+            }
+        }
+
+        let italic = fold_swift_bool_layers(typo.italic == Some(true), italic_ov);
+        let underline = fold_swift_bool_layers(
+            typo.text_decoration.as_deref() == Some("underline"),
+            underline_ov,
+        );
+        let strike = fold_swift_bool_layers(
+            typo.text_decoration.as_deref() == Some("line-through"),
+            strike_ov,
+        );
+        (italic, underline, strike)
+    }
+
+    pub(in crate::swift) fn swift_display_visibility(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        styles: &[StyleBlock],
+    ) -> SwiftDisplayVisibility {
+        let (base, overrides) =
+            self.collect_flattened_style_layers_from_blocks(file, styles, &["display"]);
+        if base.is_none() && overrides.is_empty() {
+            return SwiftDisplayVisibility::AlwaysVisible;
+        }
+        let chain = self.effective_target_chain();
+        let base_visible = base
+            .and_then(|(owner_f, expr)| {
+                let resolved = paperclip::resolve_select_expr(
+                    &self.graph.resolve_expr(&owner_f, expr),
+                    &chain,
+                );
+                parse_display_visible(&resolved)
+            })
+            .unwrap_or(true);
+
+        let valid_overrides: Vec<(String, bool)> = overrides
+            .into_iter()
+            .filter_map(|(combos, owner_f, expr)| {
+                let cond = swift_variant_combos_cond(comp, &combos)?;
+                let resolved = paperclip::resolve_select_expr(
+                    &self.graph.resolve_expr(&owner_f, expr),
+                    &chain,
+                );
+                let vis = parse_display_visible(&resolved)?;
+                Some((cond, vis))
+            })
+            .collect();
+
+        match fold_swift_bool_layers(base_visible, valid_overrides) {
+            SwiftBoolLayer::AlwaysTrue => SwiftDisplayVisibility::AlwaysVisible,
+            SwiftBoolLayer::AlwaysFalse => SwiftDisplayVisibility::AlwaysHidden,
+            SwiftBoolLayer::Conditional(cond) => SwiftDisplayVisibility::Conditional(cond),
+        }
     }
 
     pub(in crate::swift) fn collect_flattened_raw_style_block<'b>(
@@ -1272,7 +1721,8 @@ impl<'a> SwiftCtx<'a> {
         fallback_if_no_base: &str,
         prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
     ) -> Option<String> {
-        let (base, overrides) = self.collect_flattened_style_layers_from_blocks(file, styles, aliases);
+        let (base, overrides) =
+            self.collect_flattened_style_layers_from_blocks(file, styles, aliases);
         let valid_overrides: Vec<(String, String)> = overrides
             .into_iter()
             .filter(|(_, _, v)| !expr_references_optional_prop(comp, v))
@@ -1540,5 +1990,44 @@ impl<'a> SwiftCtx<'a> {
             }
         }
         None
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::swift) enum SwiftDisplayVisibility {
+    AlwaysVisible,
+    AlwaysHidden,
+    Conditional(String),
+}
+
+enum SwiftFontWeightExpr {
+    None,
+    Static(&'static str),
+    DynamicNonOptional(String),
+    DynamicOptional(String),
+}
+
+enum SwiftFontSizeExpr {
+    None,
+    Fixed(String),
+    Optional(String),
+}
+
+pub(in crate::swift) fn parse_display_visible(expr: &Expr) -> Option<bool> {
+    let s = expr.as_str_like()?.trim().to_ascii_lowercase();
+    match s.as_str() {
+        "none" => Some(false),
+        "block"
+        | "flex"
+        | "inline"
+        | "inline-block"
+        | "inline-flex"
+        | "grid"
+        | "inline-grid"
+        | "contents"
+        | "flow-root"
+        | "table"
+        | "list-item" => Some(true),
+        _ => None,
     }
 }

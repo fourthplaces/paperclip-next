@@ -14,6 +14,58 @@ impl<'a> SwiftCtx<'a> {
         out: &mut String,
     ) {
         let pad = "    ".repeat(indent);
+        match self.swift_display_visibility(file, comp, &el.styles) {
+            SwiftDisplayVisibility::AlwaysVisible => {
+                self.emit_element_view_inner(file, comp, el, indent, prop_types, override_surface, out);
+            }
+            SwiftDisplayVisibility::AlwaysHidden => {
+                if let Some(field) = override_surface.element_parts.get(&el.id) {
+                    out.push_str(&format!(
+                        "{pad}if PaperclipStylePatch.resolve(overrides.{}, activeVariants: _pcActiveVariants).hidden == false {{\n",
+                        escape_swift_ident(field)
+                    ));
+                    self.emit_element_view_inner(
+                        file,
+                        comp,
+                        el,
+                        indent + 1,
+                        prop_types,
+                        override_surface,
+                        out,
+                    );
+                    out.push_str(&format!("{pad}}}\n"));
+                } else {
+                    out.push_str(&format!("{pad}EmptyView()\n"));
+                }
+            }
+            SwiftDisplayVisibility::Conditional(cond) => {
+                out.push_str(&format!("{pad}if {cond} {{\n"));
+                self.emit_element_view_inner(
+                    file,
+                    comp,
+                    el,
+                    indent + 1,
+                    prop_types,
+                    override_surface,
+                    out,
+                );
+                out.push_str(&format!("{pad}}}\n"));
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_element_view_inner(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        el: &ElementNode,
+        indent: usize,
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+        override_surface: &SwiftOverrideSurface,
+        out: &mut String,
+    ) {
+        let pad = "    ".repeat(indent);
 
         // Component instantiation (`SmartCard(...)` or cross-target `DotworkView` mount)?
         if let Some((target_file, target_comp)) =
@@ -614,12 +666,26 @@ impl<'a> SwiftCtx<'a> {
                         .get("display")
                         .and_then(|e| e.as_str_like())
                         .unwrap_or("block");
+                    let effective_disp = if disp.eq_ignore_ascii_case("none") {
+                        self.collect_flattened_style_layers(file, el, &["display"])
+                            .1
+                            .iter()
+                            .rev()
+                            .find_map(|(_, f, e)| {
+                                let r = self.graph.resolve_expr(f, e);
+                                let s = r.as_str_like()?;
+                                (!s.eq_ignore_ascii_case("none")).then(|| s.to_string())
+                            })
+                            .unwrap_or_else(|| disp.to_string())
+                    } else {
+                        disp.to_string()
+                    };
                     let dir = base_decls
                         .get("flexDirection")
                         .or_else(|| base_decls.get("flex-direction"))
                         .and_then(|e| e.as_str_like())
                         .unwrap_or("column");
-                    if disp == "flex" && dir == "row" {
+                    if effective_disp == "flex" && dir == "row" {
                         "HStack"
                     } else {
                         "VStack"

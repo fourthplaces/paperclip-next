@@ -604,7 +604,8 @@ impl<'a> SwiftCtx<'a> {
             }
         }
 
-        if let Some(patch) = self.swift_style_patch_expr(caller_file, comp, &base_decls, prop_types)
+        if let Some(patch) =
+            self.swift_style_patch_expr(caller_file, comp, &base_decls, prop_types, false)
         {
             args.push(format!("style: {patch}"));
         }
@@ -613,7 +614,7 @@ impl<'a> SwiftCtx<'a> {
             let mut entries = Vec::new();
             for (combo, decls) in &variant_decls {
                 if let Some(patch) =
-                    self.swift_style_patch_expr(caller_file, comp, decls, prop_types)
+                    self.swift_style_patch_expr(caller_file, comp, decls, prop_types, true)
                 {
                     entries.push(format!("\"{}\": {patch}", escape_swift_str(combo)));
                 }
@@ -653,6 +654,7 @@ impl<'a> SwiftCtx<'a> {
         comp: &ComponentDecl,
         decls: &BTreeMap<String, Expr>,
         prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+        is_variant_patch: bool,
     ) -> Option<String> {
         let mut fields = Vec::new();
         if let Some(v) = decls.get("color") {
@@ -685,6 +687,24 @@ impl<'a> SwiftCtx<'a> {
         {
             let expr = self.swift_style_value(caller_file, comp, v, PrimitiveType::Length, prop_types);
             fields.push(format!("fontSize: {expr}"));
+        }
+        let chain = self.effective_target_chain();
+        let font_weight_val = decls
+            .get("fontWeight")
+            .or_else(|| decls.get("font-weight"))
+            .cloned()
+            .or_else(|| {
+                decls.get("font").and_then(|f| {
+                    let resolved_font = self.graph.resolve_expr(caller_file, f);
+                    crate::typography::extract_font_shorthand_field(&resolved_font, "weight")
+                })
+            });
+        if let Some(v) = font_weight_val {
+            let resolved =
+                paperclip::resolve_select_expr(&self.graph.resolve_expr(caller_file, &v), &chain);
+            if let Some(w) = crate::typography::parse_font_weight(&resolved) {
+                fields.push(format!("fontWeight: Font.Weight{}", swift_font_weight(w)));
+            }
         }
         if let Some(v) = decls
             .get("borderRadius")
@@ -719,12 +739,16 @@ impl<'a> SwiftCtx<'a> {
             let expr = self.swift_style_value(caller_file, comp, v, PrimitiveType::Length, prop_types);
             fields.push(format!("borderWidth: {expr}"));
         }
-        if decls
-            .get("display")
-            .and_then(|v| v.as_str_like())
-            .is_some_and(|s| s == "none")
-        {
-            fields.push("hidden: true".to_string());
+        if let Some(v) = decls.get("display") {
+            let resolved =
+                paperclip::resolve_select_expr(&self.graph.resolve_expr(caller_file, v), &chain);
+            if let Some(visible) = super::styles::parse_display_visible(&resolved) {
+                if !visible {
+                    fields.push("hidden: true".to_string());
+                } else if is_variant_patch || !decls.is_empty() {
+                    fields.push("hidden: false".to_string());
+                }
+            }
         }
 
         if fields.is_empty() {

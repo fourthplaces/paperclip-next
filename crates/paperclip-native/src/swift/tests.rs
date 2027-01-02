@@ -1425,4 +1425,149 @@ public component PropAndStaticEdge {
         );
         assert_swiftc_typechecks("paperclip_prop_and_static_coercion.swift", &edge_swift);
     }
+
+    #[test]
+    fn swiftui_lowers_font_weight_and_display_in_style_variants_across_elements_text_and_slots() {
+        let src = r#"
+target swiftui
+
+public style heavyMixin {
+  fontWeight: 700
+}
+
+public component Row {
+  prop isRead: bool = false
+  prop hasNote: bool = false
+  prop compact: bool = false
+  prop showDetails: bool = false
+  variant read trigger { isRead }
+  variant note trigger { hasNote }
+  variant dense trigger { compact }
+  variant open trigger { showDetails }
+
+  render VStack root {
+    Text title {
+      style { fontSize: 17px; fontWeight: 700; opacity: 1 }
+      style variant read { fontWeight: 400; opacity: 0.6 }
+      text "Title"
+    }
+    Text extra {
+      style { fontSize: 13px; display: none }
+      style variant note { display: block }
+      text "Note"
+    }
+    Text inheritedChild {
+      style variant dense { fontSize: 12px }
+      text "Inherited base size preserved when not dense"
+    }
+    Text mixinKebabOverride {
+      style extends heavyMixin
+      style variant read extends heavyMixin {
+        font-weight: 400
+      }
+      text "Kebab beats mixin camelCase"
+    }
+    Text hiddenOverridable {
+      style { display: none }
+      text "Can be unhidden via override"
+    }
+    text "Night hint" {
+      style { display: none; fontSize: 14px }
+      style variant dark { display: block; fontWeight: 700 }
+    }
+    slot details {
+      style { display: none; fontWeight: 400 }
+      style variant open { display: block; fontWeight: 700 }
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("row.pc", src);
+        let graph = PcGraph::load("row.pc", &loader).expect("load row.pc");
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile swiftui");
+        let swift = &out.swift;
+
+        assert!(
+            swift.contains("(read ? Font.Weight.regular : Font.Weight.bold)"),
+            "expected dynamic fontWeight ternary for `title`:\n{swift}"
+        );
+        assert!(
+            swift.contains("if note {"),
+            "expected conditional `if note {{` around `extra`:\n{swift}"
+        );
+        assert!(
+            swift.contains("._pcOptFontSize(") && swift.contains("(dense ? CGFloat(12) : nil)"),
+            "variant-only fontSize must use optional helper instead of fabricating 14pt:\n{swift}"
+        );
+        assert!(
+            swift.contains("PaperclipStylePatch.resolve(overrides.hiddenOverridable, activeVariants: _pcActiveVariants).hidden == false"),
+            "statically hidden named element must remain un-hideable via override:\n{swift}"
+        );
+        assert!(
+            swift.contains("@Environment(\\.colorScheme) private var _pcColorScheme"),
+            "ChildNode::Text portable `style variant dark` must declare @Environment(\\.colorScheme):\n{swift}"
+        );
+        assert!(
+            swift.contains("if open {\n") && swift.contains("(open ? Font.Weight.bold : Font.Weight.regular)"),
+            "Slot must honor both `display` and `fontWeight` in `style variant`:\n{swift}"
+        );
+
+        assert_swiftc_typechecks("dotwork_swiftui_variant_fontweight_display_proof.swift", swift);
+    }
+
+    #[test]
+    fn swiftui_combines_runtime_variant_tokens_with_style_variant_font_weight_and_size() {
+        let src = r#"
+target swiftui
+
+public variant dark
+public token baseSize: length = 14px
+public token accentSize: length = 18px
+public token baseWeight: number = 400
+public token activeWeight: number = 700
+token variant dark {
+  baseSize: 16px
+  accentSize: 20px
+  baseWeight: 500
+  activeWeight: 800
+}
+
+public component UnifiedTypo {
+  variant emphasized
+  render Text headline {
+    style { fontSize: baseSize; fontWeight: baseWeight }
+    style variant emphasized { fontSize: accentSize; fontWeight: activeWeight }
+    text "Unified"
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("unified.pc", src);
+        let graph = PcGraph::load("unified.pc", &loader).expect("load unified.pc");
+        let swift = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile unified.pc")
+        .swift;
+
+        assert!(
+            swift.contains("(emphasized ? _pcEnvUnified.accentSize : _pcEnvUnified.baseSize)"),
+            "style variant fontSize must preserve runtime variant tokens:\n{swift}"
+        );
+        assert!(
+            swift.contains("(emphasized ? _pcFontWeight(Double(_pcEnvUnified.activeWeight)) : _pcFontWeight(Double(_pcEnvUnified.baseWeight)))"),
+            "style variant fontWeight must preserve runtime variant tokens:\n{swift}"
+        );
+        assert_swiftc_typechecks("dotwork_swiftui_unified_typo_proof.swift", &swift);
+    }
 }

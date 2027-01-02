@@ -653,6 +653,22 @@ pub(super) const SWIFT_DYNAMIC_FONT_HELPER: &str = r#"private func _pcFont(famil
 }
 "#;
 
+pub(super) const SWIFT_OPT_FONT_SIZE_HELPER: &str = r#"private extension View {
+    @ViewBuilder
+    func _pcOptFontSize(_ size: CGFloat?, weight: Font.Weight? = nil) -> some View {
+        if let size, let weight {
+            self.font(.system(size: size, weight: weight))
+        } else if let size {
+            self.font(.system(size: size))
+        } else if let weight {
+            self.fontWeight(weight)
+        } else {
+            self
+        }
+    }
+}
+"#;
+
 pub(super) const SWIFT_OPT_A11Y_HELPER: &str = r#"private extension View {
     @ViewBuilder
     func _pcOptAccessibility<V: View>(_ value: String?, _ apply: (Self, String) -> V) -> some View {
@@ -738,6 +754,74 @@ pub(super) fn swift_variant_combos_cond(comp: &ComponentDecl, combos: &[Vec<Stri
     } else {
         Some(format!("({})", or_parts.join(" || ")))
     }
+}
+
+pub(super) fn has_matching_outer_parens(s: &str) -> bool {
+    if !s.starts_with('(') || !s.ends_with(')') {
+        return false;
+    }
+    let mut depth = 0usize;
+    for (idx, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && idx < s.len() - 1 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+pub(super) fn negate_swift_bool(cond: &str) -> String {
+    let trimmed = cond.trim();
+    let is_simple_ident = !trimmed.is_empty()
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '`');
+    if is_simple_ident || has_matching_outer_parens(trimmed) {
+        format!("!{trimmed}")
+    } else {
+        format!("!({trimmed})")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum SwiftBoolLayer {
+    AlwaysFalse,
+    AlwaysTrue,
+    Conditional(String),
+}
+
+pub(super) fn fold_swift_bool_layers(
+    base: bool,
+    overrides: Vec<(String, bool)>,
+) -> SwiftBoolLayer {
+    let mut acc = if base {
+        SwiftBoolLayer::AlwaysTrue
+    } else {
+        SwiftBoolLayer::AlwaysFalse
+    };
+    for (cond, val) in overrides {
+        acc = match (acc, val) {
+            (SwiftBoolLayer::AlwaysFalse, false) => SwiftBoolLayer::AlwaysFalse,
+            (SwiftBoolLayer::AlwaysFalse, true) => SwiftBoolLayer::Conditional(cond),
+            (SwiftBoolLayer::AlwaysTrue, true) => SwiftBoolLayer::AlwaysTrue,
+            (SwiftBoolLayer::AlwaysTrue, false) => {
+                SwiftBoolLayer::Conditional(negate_swift_bool(&cond))
+            }
+            (SwiftBoolLayer::Conditional(prev), true) => {
+                SwiftBoolLayer::Conditional(format!("({cond} || {prev})"))
+            }
+            (SwiftBoolLayer::Conditional(prev), false) => {
+                SwiftBoolLayer::Conditional(format!("({} && {prev})", negate_swift_bool(&cond)))
+            }
+        };
+    }
+    acc
 }
 
 pub(super) fn swift_font_weight(weight: u16) -> &'static str {
@@ -899,6 +983,7 @@ public struct PaperclipStylePatch: Sendable {
     public var background: Color?
     public var opacity: Double?
     public var fontSize: CGFloat?
+    public var fontWeight: Font.Weight?
     public var cornerRadius: CGFloat?
     public var padding: EdgeInsets?
     public var width: CGFloat?
@@ -913,6 +998,7 @@ public struct PaperclipStylePatch: Sendable {
         background: Color? = nil,
         opacity: Double? = nil,
         fontSize: CGFloat? = nil,
+        fontWeight: Font.Weight? = nil,
         cornerRadius: CGFloat? = nil,
         padding: EdgeInsets? = nil,
         width: CGFloat? = nil,
@@ -926,6 +1012,7 @@ public struct PaperclipStylePatch: Sendable {
         self.background = background
         self.opacity = opacity
         self.fontSize = fontSize
+        self.fontWeight = fontWeight
         self.cornerRadius = cornerRadius
         self.padding = padding
         self.width = width
@@ -954,6 +1041,7 @@ public struct PaperclipStylePatch: Sendable {
             background: other.background ?? background,
             opacity: other.opacity ?? opacity,
             fontSize: other.fontSize ?? fontSize,
+            fontWeight: other.fontWeight ?? fontWeight,
             cornerRadius: other.cornerRadius ?? cornerRadius,
             padding: other.padding ?? padding,
             width: other.width ?? width,
@@ -1016,6 +1104,7 @@ public struct PaperclipStylePatch: Sendable {
             background: background,
             opacity: opacity,
             fontSize: fontSize,
+            fontWeight: fontWeight,
             cornerRadius: cornerRadius,
             padding: padding,
             width: width,
@@ -1108,6 +1197,7 @@ public struct PaperclipOverrideMask: OptionSet, Sendable {
     public static let cornerRadius = PaperclipOverrideMask(rawValue: 1 << 6)
     public static let border = PaperclipOverrideMask(rawValue: 1 << 7)
     public static let opacity = PaperclipOverrideMask(rawValue: 1 << 8)
+    public static let fontWeight = PaperclipOverrideMask(rawValue: 1 << 9)
 }
 
 /// Zero-`@Environment` fast-path modifier used for pre-resolved overrides and static styles.
@@ -1127,7 +1217,10 @@ private struct PaperclipStylePatchModifier: ViewModifier {
                     width: skip.contains(.width) ? nil : patch.width,
                     height: skip.contains(.height) ? nil : patch.height
                 ))
-                .modifier(PaperclipOptFont(size: skip.contains(.fontSize) ? nil : patch.fontSize))
+                .modifier(PaperclipOptFont(
+                    size: skip.contains(.fontSize) ? nil : patch.fontSize,
+                    weight: skip.contains(.fontWeight) ? nil : patch.fontWeight
+                ))
                 .modifier(PaperclipOptColor(color: skip.contains(.color) ? nil : patch.color))
                 .modifier(PaperclipOptBackground(
                     color: skip.contains(.background) ? nil : patch.background,
@@ -1192,8 +1285,17 @@ private struct PaperclipOptFrame: ViewModifier {
 
 private struct PaperclipOptFont: ViewModifier {
     let size: CGFloat?
+    let weight: Font.Weight?
     @ViewBuilder func body(content: Content) -> some View {
-        if let size { content.font(.system(size: size)) } else { content }
+        if let size, let weight {
+            content.font(.system(size: size, weight: weight))
+        } else if let size {
+            content.font(.system(size: size))
+        } else if let weight {
+            content.fontWeight(weight)
+        } else {
+            content
+        }
     }
 }
 

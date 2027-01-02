@@ -393,7 +393,7 @@ fn collect_block_decls<'a>(
     }
 }
 
-fn normalize_key(name: &str) -> String {
+pub(crate) fn normalize_key(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 4);
     for ch in name.chars() {
         if ch.is_ascii_uppercase() {
@@ -441,7 +441,21 @@ fn extract_primary_font_family(expr: &Expr) -> Option<String> {
     }
 }
 
-fn parse_font_size_pt(expr: &Expr) -> Option<f64> {
+pub(crate) fn extract_font_shorthand_field(
+    resolved_font_expr: &Expr,
+    target_norm_key: &str,
+) -> Option<Expr> {
+    if let Expr::Map(entries) = resolved_font_expr {
+        for (k, v) in entries {
+            if normalize_key(k) == target_norm_key {
+                return Some(v.clone());
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn parse_font_size_pt(expr: &Expr) -> Option<f64> {
     match expr {
         Expr::Measurement { value, unit } => match unit.to_ascii_lowercase().as_str() {
             "rem" | "em" => Some((*value * 16.0 * 100.0).round() / 100.0),
@@ -452,7 +466,7 @@ fn parse_font_size_pt(expr: &Expr) -> Option<f64> {
     }
 }
 
-fn parse_font_weight(expr: &Expr) -> Option<u16> {
+pub(crate) fn parse_font_weight(expr: &Expr) -> Option<u16> {
     match expr {
         Expr::Number(n) => {
             let w = n.round() as i32;
