@@ -738,10 +738,122 @@ pub(super) fn collect_trigger_referenced_props(triggers: &[Vec<TriggerAtom>], ou
     }
 }
 
+/// Shared JS/TS truthiness emitter for a bare prop-path trigger (`TriggerAtom::Reference`),
+/// consuming the graph-resolved [`paperclip::lower::ResolvedTriggerRef`] so React TSX and
+/// Direct-DOM evaluate identically to core `eval_prop_triggers` and native targets.
+pub(crate) fn js_trigger_ref_expr(
+    local_prefix: &str,
+    path: &RefPath,
+    resolved: Option<&paperclip::lower::ResolvedTriggerRef>,
+    non_null_head: bool,
+    ts_cast: bool,
+) -> Option<String> {
+    use paperclip::lower::TriggerRefKind;
+
+    let head = path.segments.first()?;
+    let mut lhs = format!("{local_prefix}{}", sanitize_ident(head));
+    let mut any_opt_path = !non_null_head;
+    if path.segments.len() > 1 {
+        let seg_opts = resolved.map(|r| r.segment_optional.as_slice());
+        for (idx, seg) in path.segments.iter().enumerate().skip(1) {
+            let prev_opt = seg_opts
+                .and_then(|s| s.get(idx - 1).copied())
+                .unwrap_or(idx == 1 && !non_null_head);
+            if idx == 1 && !non_null_head {
+                any_opt_path = true;
+            }
+            if prev_opt {
+                any_opt_path = true;
+            }
+            let sep = if prev_opt || (idx == 1 && !non_null_head) {
+                "?."
+            } else {
+                "."
+            };
+            lhs.push_str(sep);
+            lhs.push_str(seg);
+        }
+    }
+    let is_non_null = !any_opt_path
+        && resolved.is_some_and(|r| !r.segment_optional.iter().any(|&o| o));
+
+    let false_check = if ts_cast {
+        format!("({lhs} as unknown) !== false")
+    } else {
+        format!("{lhs} !== false")
+    };
+
+    Some(match resolved.map(|r| r.kind) {
+        Some(TriggerRefKind::Bool) => {
+            if is_non_null {
+                lhs
+            } else {
+                format!("{lhs} === true")
+            }
+        }
+        Some(TriggerRefKind::OptionalBool) => format!("{lhs} === true"),
+        Some(TriggerRefKind::NonEmptyString) => {
+            if is_non_null {
+                format!("{lhs} !== \"\"")
+            } else {
+                format!("{lhs} !== undefined && {lhs} !== null && {lhs} !== \"\"")
+            }
+        }
+        Some(TriggerRefKind::OptionalNonEmptyString) => {
+            format!("{lhs} !== undefined && {lhs} !== null && {lhs} !== \"\"")
+        }
+        Some(TriggerRefKind::NonEmptyArray) => {
+            if is_non_null {
+                format!("{lhs}.length > 0")
+            } else {
+                format!("Array.isArray({lhs}) && {lhs}.length > 0")
+            }
+        }
+        Some(TriggerRefKind::OptionalNonEmptyArray) => {
+            format!("Array.isArray({lhs}) && {lhs}.length > 0")
+        }
+        Some(
+            TriggerRefKind::NonZeroNumber(PrimitiveType::Length | PrimitiveType::Percent)
+            | TriggerRefKind::OptionalNonZeroNumber(
+                PrimitiveType::Length | PrimitiveType::Percent,
+            ),
+        ) => format!(
+            "(typeof {lhs} === \"number\" ? {lhs} !== 0 : (typeof {lhs} === \"string\" && {lhs} !== \"\" && parseFloat({lhs}) !== 0))"
+        ),
+        Some(TriggerRefKind::NonZeroNumber(PrimitiveType::Seed)) => {
+            if is_non_null {
+                format!("{lhs} !== 0 && {lhs} !== \"\"")
+            } else {
+                format!("{lhs} !== undefined && {lhs} !== null && {lhs} !== 0 && {lhs} !== \"\"")
+            }
+        }
+        Some(TriggerRefKind::OptionalNonZeroNumber(PrimitiveType::Seed)) => {
+            format!("{lhs} !== undefined && {lhs} !== null && {lhs} !== 0 && {lhs} !== \"\"")
+        }
+        Some(TriggerRefKind::NonZeroNumber(_)) => {
+            if is_non_null {
+                format!("{lhs} !== 0")
+            } else {
+                format!("{lhs} !== undefined && {lhs} !== null && {lhs} !== 0")
+            }
+        }
+        Some(TriggerRefKind::OptionalNonZeroNumber(_)) => {
+            format!("{lhs} !== undefined && {lhs} !== null && {lhs} !== 0")
+        }
+        Some(TriggerRefKind::SlotPresence { .. }) => {
+            format!("{lhs} !== undefined && {lhs} !== null && {false_check} && {lhs} !== \"\"")
+        }
+        Some(TriggerRefKind::AlwaysPresent) => "true".to_string(),
+        Some(TriggerRefKind::OptionalPresence) | None => {
+            format!("{lhs} !== undefined && {lhs} !== null && {false_check}")
+        }
+    })
+}
+
 pub(super) fn trigger_combos_to_ts_expr(
     triggers: &[Vec<TriggerAtom>],
     non_null_props: &BTreeSet<String>,
-    bool_props: &BTreeSet<String>,
+    resolved_refs: &BTreeMap<String, paperclip::lower::ResolvedTriggerRef>,
 ) -> String {
     let branches: Vec<String> = triggers
         .iter()
@@ -773,24 +885,13 @@ pub(super) fn trigger_combos_to_ts_expr(
                     }
                     TriggerAtom::Reference(path) => {
                         let head = path.segments.first()?;
-                        if path.segments.len() == 1 {
-                            if bool_props.contains(head) {
-                                if non_null_props.contains(head) {
-                                    Some(format!("_p_{head}"))
-                                } else {
-                                    Some(format!("_p_{head} === true"))
-                                }
-                            } else {
-                                Some(format!(
-                                    "_p_{head} !== undefined && _p_{head} !== null && (_p_{head} as unknown) !== false"
-                                ))
-                            }
-                        } else {
-                            let tail = path.segments[1..].join(".");
-                            Some(format!(
-                                "_p_{head} !== undefined && _p_{head} !== null && _p_{head}.{tail} !== undefined && _p_{head}.{tail} !== null && (_p_{head}.{tail} as unknown) !== false"
-                            ))
-                        }
+                        js_trigger_ref_expr(
+                            "_p_",
+                            path,
+                            resolved_refs.get(&path.display()),
+                            non_null_props.contains(head),
+                            true,
+                        )
                     }
                     _ => None,
                 })
@@ -1480,29 +1581,12 @@ pub fn emit_react_tsx_with_options(
             }
         }
         let mut non_null_local_props = BTreeSet::new();
-        let mut bool_local_props = BTreeSet::new();
         for pname in &needed_local_props {
             let pdecl = comp
                 .props
                 .iter()
                 .find(|(_, p, _)| p.name == *pname)
                 .map(|(_, p, _)| p);
-            let is_bool_prop = pdecl
-                .and_then(|p| p.type_expr.as_ref())
-                .is_some_and(|te| matches!(
-                    te,
-                    TypeExpr::Primitive { primitive: PrimitiveType::Bool }
-                ) || matches!(
-                    te,
-                    TypeExpr::Optional { inner } if matches!(
-                        inner.as_ref(),
-                        TypeExpr::Primitive { primitive: PrimitiveType::Bool }
-                    )
-                ))
-                || matches!(comp.resolved_prop_defaults.get(pname), Some(Expr::Bool(_)));
-            if is_bool_prop {
-                bool_local_props.insert(pname.clone());
-            }
             let ts_ann = pdecl
                 .and_then(|p| p.type_expr.as_ref())
                 .map(type_expr_to_react_ts);
@@ -1517,15 +1601,22 @@ pub fn emit_react_tsx_with_options(
                     out_prev.push_str(&format!("  const _p_{pname} = props.{pname} ?? {def_lit};\n"));
                 }
             } else {
-                if pdecl.is_some_and(|p| !p.optional && p.type_expr.is_some()) {
+                if pdecl.is_some_and(|p| {
+                    !p.optional
+                        && p.type_expr.is_some()
+                        && !matches!(p.type_expr, Some(TypeExpr::Optional { .. }))
+                }) {
                     non_null_local_props.insert(pname.clone());
                 }
                 out_prev.push_str(&format!("  const _p_{pname} = props.{pname};\n"));
             }
         }
         for (vname, triggers) in &comp.derived_variants {
-            let cond =
-                trigger_combos_to_ts_expr(triggers, &non_null_local_props, &bool_local_props);
+            let cond = trigger_combos_to_ts_expr(
+                triggers,
+                &non_null_local_props,
+                &comp.resolved_trigger_refs,
+            );
             out_prev.push_str(&format!("  const _v_{} = {cond};\n", sanitize_ident(vname)));
         }
 
@@ -1570,7 +1661,7 @@ pub fn emit_react_tsx_with_options(
                         let guard_ts = trigger_combos_to_ts_expr(
                             guard_triggers,
                             &non_null_local_props,
-                            &bool_local_props,
+                            &comp.resolved_trigger_refs,
                         );
                         let wrapped_guard =
                             if guard_triggers.len() > 1 && !guard_ts.starts_with('(') {

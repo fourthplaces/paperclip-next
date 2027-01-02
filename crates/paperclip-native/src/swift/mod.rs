@@ -15,7 +15,7 @@ use paperclip::ast::*;
 use paperclip::lower::{
     collect_doc_tokens, collect_doc_types, collect_element_slots, expr_references_optional_prop,
     format_clean_number as format_num, index_discriminated_union_arms, literal_union_strings,
-    to_pascal_case as pascal_case, LoweredUnionArm,
+    resolve_trigger_ref_path, to_pascal_case as pascal_case, LoweredUnionArm, TriggerRefKind,
 };
 use paperclip::semantic::PcGraph;
 use paperclip::serialize::format_expr;

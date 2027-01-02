@@ -751,11 +751,14 @@ pub fn validate_component_types(
         }
     }
 
-    // Check collisions between top-level `prop`s and `variant`s / `slot`s / named `render` elements
+    // Check collisions between top-level `prop`s and `variant`s / `slot`s / named `render` elements,
+    // and validate bare prop references inside `variant ... trigger { ... }`.
     for v in &comp.variants {
-        let vname = match &v.kind {
-            VariantKind::Boolean { name, .. } => name.as_str(),
-            VariantKind::Exclusive { group, .. } => group.as_str(),
+        let (vname, triggers) = match &v.kind {
+            VariantKind::Boolean { name, triggers } => (name.as_str(), triggers),
+            VariantKind::Exclusive {
+                group, triggers, ..
+            } => (group.as_str(), triggers),
         };
         if top_level_prop_names.contains(vname) {
             diags.push(Diagnostic {
@@ -772,6 +775,47 @@ pub fn validate_component_types(
                 hint: Some("Rename either the `prop` or the `variant` so compiled host props stay unambiguous.".to_string()),
                 fix: None,
             });
+        }
+        for combo in triggers {
+            for atom in combo {
+                if let TriggerAtom::Reference(path) = atom {
+                    if let Some(resolved) =
+                        crate::lower::resolve_trigger_ref_path(graph, file, comp, path)
+                    {
+                        if resolved.kind == crate::lower::TriggerRefKind::AlwaysPresent {
+                            let head = &path.segments[0];
+                            let ty_desc = if path.segments.len() == 1 {
+                                comp.all_props()
+                                    .into_iter()
+                                    .find(|(_, p)| p.name == *head)
+                                    .and_then(|(_, p)| p.effective_type_expr())
+                                    .map(|t| t.format_inline())
+                            } else {
+                                None
+                            }
+                            .or_else(|| resolved.leaf_type.as_ref().map(|t| t.format_inline()))
+                            .unwrap_or_else(|| "value".to_string());
+                            diags.push(Diagnostic {
+                                severity: DiagnosticSeverity::Error,
+                                altitude: DiagnosticAltitude::Component,
+                                file: file.to_string(),
+                                line: v.span.line,
+                                col: v.span.col,
+                                code: "pc.invalid_trigger_prop_type".to_string(),
+                                message: format!(
+                                    "Variant `{vname}` cannot trigger directly on non-optional `{}` (type `{ty_desc}`): it has no boolean or emptiness check.",
+                                    path.display()
+                                ),
+                                hint: Some(format!(
+                                    "Use a comparison (e.g. `{}.<field> == \"...\"`), make `{head}` optional (`prop {head}?: ...`), or trigger on a `bool`, `string`, numeric, or array prop.",
+                                    path.display()
+                                )),
+                                fix: None,
+                            });
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1967,5 +2011,67 @@ mod pseudo_type_tests {
             .filter(|d| d.severity == DiagnosticSeverity::Error && d.code == "pc.unknown_type")
             .collect();
         assert!(unknown_errors.is_empty(), "user-declared `type size` should be accepted: {unknown_errors:?}");
+    }
+
+    #[test]
+    fn validates_bare_prop_trigger_types_and_rejects_always_present_non_optionals() {
+        let reg = test_html_registry();
+
+        // Valid bare triggers: string, optional string, bool, optional bool, int, array, optional record.
+        let valid_src = r#"
+target html
+public type Border = { width: length, color: color }
+public component Row {
+  prop detail: string = ""
+  prop note?: string
+  prop active: bool = false
+  prop optActive?: bool
+  prop count: int = 0
+  prop tags: string[] = []
+  prop border?: Border
+  variant hasDetail trigger { detail }
+  variant hasNote trigger { note }
+  variant isActive trigger { active }
+  variant isOptActive trigger { optActive }
+  variant hasCount trigger { count }
+  variant hasTags trigger { tags }
+  variant hasBorder trigger { border }
+  render div root {}
+}
+"#;
+        let mem = MemoryFileLoader::default().with_file("row.pc", valid_src);
+        let graph = PcGraph::load("row.pc", &mem).expect("load");
+        let errs: Vec<_> = validate_graph(&graph, &reg)
+            .into_iter()
+            .filter(|d| d.severity == DiagnosticSeverity::Error)
+            .collect();
+        assert!(errs.is_empty(), "expected 0 errors for valid prop triggers, got: {errs:?}");
+
+        // Invalid bare triggers: non-optional color and non-optional record.
+        let invalid_src = r#"
+target html
+public type Border = { width: length, color: color }
+public component Bad {
+  prop tint: color = #ff0000
+  prop border: Border = { width: 1px, color: #000000 }
+  variant hasTint trigger { tint }
+  variant hasBorder trigger { border }
+  render div root {}
+}
+"#;
+        let mem_bad = MemoryFileLoader::default().with_file("bad.pc", invalid_src);
+        let graph_bad = PcGraph::load("bad.pc", &mem_bad).expect("load");
+        let bad_errs: Vec<_> = validate_graph(&graph_bad, &reg)
+            .into_iter()
+            .filter(|d| {
+                d.severity == DiagnosticSeverity::Error
+                    && d.code == "pc.invalid_trigger_prop_type"
+            })
+            .collect();
+        assert_eq!(
+            bad_errs.len(),
+            2,
+            "expected pc.invalid_trigger_prop_type for non-optional color & record triggers, got: {bad_errs:?}"
+        );
     }
 }

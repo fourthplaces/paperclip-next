@@ -561,5 +561,101 @@ public component Row {
 
         assert_swiftc_typechecks("dotwork_swiftui_input_pointer_hover_proof.swift", swift);
     }
+
+    #[test]
+    fn swiftui_lowers_string_optional_numeric_array_and_member_prop_triggers_to_valid_swift6() {
+        let src = r#"
+target swiftui
+
+token zeroGap = 0px
+token defaultFlag = false
+
+public type Subtitle = string
+public type Leaf = {
+  title: string
+}
+public type CardMeta = {
+  subtitle: string
+  note?: string
+  leaf: Leaf
 }
 
+public component Row {
+  prop detail: string = ""
+  prop untyped = ""
+  prop gap = var(zeroGap)
+  prop flag = var(defaultFlag)
+  prop note?: string
+  prop tyOptNote: string?
+  prop active: bool = false
+  prop optActive?: bool
+  prop count: int = 0
+  prop optCount?: int
+  prop tags: string[]
+  prop optTags?: string[]
+  prop aliasSub: Subtitle = ""
+  prop meta: CardMeta = { subtitle: "", leaf: { title: "" } }
+  prop optMeta?: CardMeta
+
+  variant hasDetail trigger { detail }
+  variant hasUntyped trigger { untyped }
+  variant hasGap trigger { gap }
+  variant isFlag trigger { flag }
+  variant hasNote trigger { note }
+  variant hasTyOptNote trigger { tyOptNote }
+  variant isActive trigger { active }
+  variant isOptActive trigger { optActive }
+  variant hasCount trigger { count }
+  variant hasOptCount trigger { optCount }
+  variant hasTags trigger { tags }
+  variant hasOptTags trigger { optTags }
+  variant hasAliasSub trigger { aliasSub }
+  variant hasMetaSub trigger { meta.subtitle }
+  variant hasMetaNote trigger { meta.note }
+  variant hasOptMetaSub trigger { optMeta.subtitle }
+  variant hasOptMetaLeafTitle trigger { optMeta.leaf.title }
+  variant detailAndActive trigger { detail + active }
+
+  render VStack root {
+    Text words {
+      style { opacity: 0.5 }
+      style variant hasDetail { opacity: 1 }
+      text detail
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("row.pc", src);
+        let graph = PcGraph::load("row.pc", &loader).expect("load row.pc");
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile swiftui");
+        let swift = &out.swift;
+
+        assert!(swift.contains("private var hasDetail: Bool { !detail.isEmpty }"), "{swift}");
+        assert!(swift.contains("private var hasUntyped: Bool { !untyped.isEmpty }"), "{swift}");
+        assert!(swift.contains("private var hasGap: Bool { gap != 0 }"), "{swift}");
+        assert!(swift.contains("private var isFlag: Bool { flag }"), "{swift}");
+        assert!(swift.contains(r#"private var hasNote: Bool { !(note ?? "").isEmpty }"#), "{swift}");
+        assert!(swift.contains(r#"private var hasTyOptNote: Bool { !(tyOptNote ?? "").isEmpty }"#), "{swift}");
+        assert!(swift.contains("private var isActive: Bool { active }"), "{swift}");
+        assert!(swift.contains("private var isOptActive: Bool { optActive == true }"), "{swift}");
+        assert!(swift.contains("private var hasCount: Bool { count != 0 }"), "{swift}");
+        assert!(swift.contains("private var hasOptCount: Bool { (optCount ?? 0) != 0 }"), "{swift}");
+        assert!(swift.contains("private var hasTags: Bool { !tags.isEmpty }"), "{swift}");
+        assert!(swift.contains("private var hasOptTags: Bool { !(optTags ?? []).isEmpty }"), "{swift}");
+        assert!(swift.contains("private var hasAliasSub: Bool { !aliasSub.isEmpty }"), "{swift}");
+        assert!(swift.contains("private var hasMetaSub: Bool { !meta.subtitle.isEmpty }"), "{swift}");
+        assert!(swift.contains(r#"private var hasMetaNote: Bool { !(meta.note ?? "").isEmpty }"#), "{swift}");
+        assert!(swift.contains(r#"private var hasOptMetaSub: Bool { !(optMeta?.subtitle ?? "").isEmpty }"#), "{swift}");
+        assert!(swift.contains(r#"private var hasOptMetaLeafTitle: Bool { !(optMeta?.leaf.title ?? "").isEmpty }"#), "{swift}");
+        assert!(swift.contains("private var detailAndActive: Bool { !detail.isEmpty && active }"), "{swift}");
+
+        assert_swiftc_typechecks("dotwork_swiftui_string_trigger_proof.swift", swift);
+    }
+}
