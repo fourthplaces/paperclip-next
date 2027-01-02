@@ -711,15 +711,14 @@ impl<'a> SwiftCtx<'a> {
                                 );
                                 out.push_str(&format!("\n{pad}    .tint({col})"));
                             }
-                            if let Some(bs) = flat.get("buttonStyle").and_then(Expr::as_str_like) {
-                                let style_expr = match bs {
-                                    "borderedProminent" | "prominent" => Some(".borderedProminent"),
-                                    "bordered" => Some(".bordered"),
-                                    "borderless" => Some(".borderless"),
-                                    "plain" => Some(".plain"),
-                                    _ => None,
-                                };
-                                if let Some(se) = style_expr {
+                            if let Some(bs) = flat.get("buttonStyle") {
+                                if let Some(se) = self.resolve_swift_button_style_expr(
+                                    file,
+                                    comp,
+                                    bs,
+                                    sb.span.line,
+                                    "in `style global \"Button\"`",
+                                ) {
                                     out.push_str(&format!("\n{pad}    .buttonStyle({se})"));
                                 }
                             }

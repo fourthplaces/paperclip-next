@@ -469,6 +469,115 @@ pub(super) fn swift_case_ident(tag: &str) -> String {
     swift_camel_ident(tag)
 }
 
+/// Validate and format a raw Paperclip string as a Swift static-member expression (`.<ident>`).
+///
+/// Accepts an optional leading `.`, preserves valid Swift identifiers (escaping Swift keywords
+/// like `` `default` ``), and converts hyphenated names (`brand-primary` -> `.brandPrimary`)
+/// while rejecting empty or malformed strings that could inject invalid Swift syntax.
+pub(super) fn resolve_swift_static_member(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let body = trimmed.strip_prefix('.').unwrap_or(trimmed);
+    if body.is_empty() || body == "_" || body.ends_with('-') || body.contains("--") {
+        return None;
+    }
+    if !body
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        || !body
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return None;
+    }
+    let raw_ident = if body.contains('-') {
+        let mut out = String::new();
+        for (idx, part) in body.split('-').enumerate() {
+            if part.is_empty() {
+                return None;
+            }
+            if idx == 0 {
+                out.push_str(part);
+            } else {
+                let mut chars = part.chars();
+                if let Some(first) = chars.next() {
+                    out.extend(first.to_uppercase());
+                    out.push_str(chars.as_str());
+                }
+            }
+        }
+        out
+    } else {
+        body.to_string()
+    };
+    if raw_ident.is_empty()
+        || raw_ident == "_"
+        || !raw_ident
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+    {
+        return None;
+    }
+    Some(format!(".{}", escape_swift_ident(&raw_ident)))
+}
+
+/// Resolve a Paperclip `buttonStyle` value into a SwiftUI `.buttonStyle(...)` argument.
+///
+/// Explicit dot-prefixed Swift static members (e.g. `.primary`, `.brandPrimary`) pass straight
+/// through to [`resolve_swift_static_member`] without alias rewriting. Bare portable semantic
+/// aliases (`prominent`/`primary` -> `.borderedProminent`, `secondary` -> `.bordered`) map to
+/// standard SwiftUI button styles, and other valid bare identifiers pass through as custom
+/// static members (e.g. `brandPrimary` -> `.brandPrimary`). Returns `None` for empty or
+/// syntactically invalid values so the compiler reports an error instead of silently
+/// downgrading to `.plain`.
+pub(super) fn resolve_swift_button_style(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('.') {
+        return resolve_swift_static_member(trimmed);
+    }
+    match trimmed {
+        "borderedProminent" | "prominent" | "primary" => Some(".borderedProminent".to_string()),
+        "bordered" | "secondary" => Some(".bordered".to_string()),
+        "borderless" => Some(".borderless".to_string()),
+        "plain" => Some(".plain".to_string()),
+        "automatic" => Some(".automatic".to_string()),
+        _ => resolve_swift_static_member(trimmed),
+    }
+}
+
+/// Element args lowered as SwiftUI accessibility `View` modifiers in `emit_style_modifiers`
+/// rather than forwarded as view initializer arguments.
+pub(super) fn is_swift_accessibility_arg(name: &str) -> bool {
+    matches!(
+        name,
+        "accessibilityLabel"
+            | "aria-label"
+            | "accessibilityHint"
+            | "accessibilityValue"
+            | "accessibilityIdentifier"
+            | "accessibilityHidden"
+    )
+}
+
+/// Element args handled as Paperclip metadata or SwiftUI `View` modifiers rather than forwarded
+/// as view initializer arguments.
+pub(super) fn is_swift_non_init_arg(name: &str) -> bool {
+    matches!(name, "id" | "class" | "className" | "mode") || is_swift_accessibility_arg(name)
+}
+
+pub(super) const SWIFT_OPT_A11Y_HELPER: &str = r#"private extension View {
+    @ViewBuilder
+    func _pcOptAccessibility<V: View>(_ value: String?, _ apply: (Self, String) -> V) -> some View {
+        if let value {
+            apply(self, value)
+        } else {
+            self
+        }
+    }
+}
+"#;
+
 pub(super) fn escape_swift_ident(s: &str) -> String {
     const SWIFT_KEYWORDS: &[&str] = &[
         "default", "class", "struct", "enum", "func", "var", "let", "in", "for", "if", "else",

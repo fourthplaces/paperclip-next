@@ -477,6 +477,8 @@ impl<'a> SwiftCtx<'a> {
             }
         }
 
+        self.emit_accessibility_modifiers(file, comp, el, &pad, prop_types, out);
+
         if let Some(field) = ov_field {
             if skip_flags.is_empty() {
                 out.push_str(&format!(
@@ -489,6 +491,187 @@ impl<'a> SwiftCtx<'a> {
                     escape_swift_ident(field),
                     skip_flags.join(", ")
                 ));
+            }
+        }
+    }
+
+    pub(in crate::swift) fn resolve_swift_button_style_expr(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        expr: &Expr,
+        line: usize,
+        context_label: &str,
+    ) -> Option<String> {
+        let bare_ident = match expr {
+            Expr::Keyword(name) => Some(name.as_str()),
+            Expr::Reference(r) if r.segments.len() == 1 => Some(r.segments[0].as_str()),
+            _ => None,
+        };
+        if let Some(ident) = bare_ident {
+            let is_prop = comp.all_props().iter().any(|(_, p)| p.name == ident);
+            let is_variant = comp.variants.iter().any(|v| match &v.kind {
+                VariantKind::Boolean { name, .. } => name == ident,
+                VariantKind::Exclusive { group, .. } => group == ident,
+            });
+            if is_prop || is_variant {
+                self.strict_errors.borrow_mut().push(format!(
+                    "{file}:{line}: Dynamic `buttonStyle` value `{ident}` {context_label} in `{}` is not supported on SwiftUI: `buttonStyle` must be a static style identifier, token, or `select(...)`.",
+                    comp.name
+                ));
+                return None;
+            }
+        }
+        let chain = self.effective_target_chain();
+        let resolved =
+            paperclip::resolve_select_expr(&self.graph.resolve_expr(file, expr), &chain);
+        match resolved.as_str_like().and_then(resolve_swift_button_style) {
+            Some(style_s) => Some(style_s),
+            None => {
+                self.strict_errors.borrow_mut().push(format!(
+                    "{file}:{line}: Invalid `buttonStyle` value `{}` {context_label} in `{}`: expected a SwiftUI button style identifier (e.g. `plain`, `bordered`, `borderedProminent`, or a custom style name like `brandPrimary`).",
+                    format_expr(&resolved),
+                    comp.name
+                ));
+                None
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_accessibility_modifiers(
+        &self,
+        file: &str,
+        comp: &ComponentDecl,
+        el: &ElementNode,
+        pad: &str,
+        prop_types: &BTreeMap<String, (Option<TypeExpr>, String)>,
+        out: &mut String,
+    ) {
+        fn single_ident(expr: &Expr) -> Option<&str> {
+            match expr {
+                Expr::Keyword(name) => Some(name.as_str()),
+                Expr::Reference(r) if r.segments.len() == 1 => Some(r.segments[0].as_str()),
+                _ => None,
+            }
+        }
+
+        let str_ty = TypeExpr::Primitive {
+            primitive: PrimitiveType::String,
+        };
+        for (arg_names, modifier) in [
+            (&["accessibilityLabel", "aria-label"][..], "accessibilityLabel"),
+            (&["accessibilityHint"][..], "accessibilityHint"),
+            (&["accessibilityValue"][..], "accessibilityValue"),
+            (&["accessibilityIdentifier"][..], "accessibilityIdentifier"),
+        ] {
+            if let Some((arg_name, val)) = arg_names
+                .iter()
+                .find_map(|&name| el.args.iter().find(|(k, _)| k.as_str() == name))
+            {
+                if let Some(pname) = single_ident(val).filter(|n| prop_types.contains_key(*n)) {
+                    let (_, swift_ty) = &prop_types[pname];
+                    if swift_ty == "String?" {
+                        self.uses_opt_a11y_helper.set(true);
+                        out.push_str(&format!(
+                            "\n{pad}._pcOptAccessibility({}) {{ $0.{modifier}($1) }}",
+                            escape_swift_ident(pname)
+                        ));
+                    } else if swift_ty == "String" {
+                        out.push_str(&format!(
+                            "\n{pad}.{modifier}({})",
+                            escape_swift_ident(pname)
+                        ));
+                    } else {
+                        self.strict_errors.borrow_mut().push(format!(
+                            "{}:{}: `{arg_name}` prop `{pname}` on `{}` in `{}` has Swift type `{swift_ty}`; expected `String` or `String?`.",
+                            file, el.span.line, el.tag, comp.name
+                        ));
+                    }
+                    continue;
+                }
+                let chain = self.effective_target_chain();
+                let resolved =
+                    paperclip::resolve_select_expr(&self.graph.resolve_expr(file, val), &chain);
+                if resolved.as_str_like().is_none() {
+                    self.strict_errors.borrow_mut().push(format!(
+                        "{}:{}: Invalid `{arg_name}` value `{}` on `{}` in `{}`: expected a string literal, string token, or string prop.",
+                        file,
+                        el.span.line,
+                        format_expr(&resolved),
+                        el.tag,
+                        comp.name
+                    ));
+                    continue;
+                }
+                let expr_s = self.swift_prop_or_expr(file, comp, val, Some(&str_ty));
+                out.push_str(&format!("\n{pad}.{modifier}({expr_s})"));
+            }
+        }
+        if let Some((_, val)) = el.args.iter().find(|(k, _)| k == "accessibilityHidden") {
+            let bool_expr: Option<String> = if let Some(ident) = single_ident(val) {
+                if let Some((_, swift_ty)) = prop_types.get(ident) {
+                    if swift_ty == "Bool" {
+                        Some(escape_swift_ident(ident))
+                    } else if swift_ty == "Bool?" {
+                        Some(format!("{} ?? false", escape_swift_ident(ident)))
+                    } else {
+                        None
+                    }
+                } else if comp.variants.iter().any(|v| {
+                    matches!(&v.kind, VariantKind::Boolean { name, .. } if name == ident)
+                }) {
+                    Some(escape_swift_ident(ident))
+                } else {
+                    let chain = self.effective_target_chain();
+                    let resolved = paperclip::resolve_select_expr(
+                        &self.graph.resolve_expr(file, val),
+                        &chain,
+                    );
+                    match resolved {
+                        Expr::Bool(b) => Some(b.to_string()),
+                        Expr::Str(ref s) | Expr::Keyword(ref s)
+                            if s.eq_ignore_ascii_case("true") =>
+                        {
+                            Some("true".to_string())
+                        }
+                        Expr::Str(ref s) | Expr::Keyword(ref s)
+                            if s.eq_ignore_ascii_case("false") =>
+                        {
+                            Some("false".to_string())
+                        }
+                        _ => None,
+                    }
+                }
+            } else {
+                let chain = self.effective_target_chain();
+                let resolved =
+                    paperclip::resolve_select_expr(&self.graph.resolve_expr(file, val), &chain);
+                match resolved {
+                    Expr::Bool(b) => Some(b.to_string()),
+                    Expr::Str(ref s) | Expr::Keyword(ref s)
+                        if s.eq_ignore_ascii_case("true") =>
+                    {
+                        Some("true".to_string())
+                    }
+                    Expr::Str(ref s) | Expr::Keyword(ref s)
+                        if s.eq_ignore_ascii_case("false") =>
+                    {
+                        Some("false".to_string())
+                    }
+                    _ => None,
+                }
+            };
+            match bool_expr {
+                Some(expr_s) => out.push_str(&format!("\n{pad}.accessibilityHidden({expr_s})")),
+                None => self.strict_errors.borrow_mut().push(format!(
+                    "{}:{}: Invalid `accessibilityHidden` value `{}` on `{}` in `{}`: expected a boolean literal, bool prop, or boolean variant.",
+                    file,
+                    el.span.line,
+                    format_expr(val),
+                    el.tag,
+                    comp.name
+                )),
             }
         }
     }
