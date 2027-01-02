@@ -482,8 +482,27 @@ impl<'a> SwiftCtx<'a> {
                     }
                     out.push_str(&format!("{pad}    }}\n"));
                 } else {
+                    let h_align = self.swift_stack_alignment_expr(
+                        file,
+                        comp,
+                        el,
+                        ".center",
+                        swift_vertical_alignment,
+                    );
+                    let h_header = if h_align == ".center" {
+                        format!("HStack(spacing: _{prop_ident}.gap)")
+                    } else {
+                        format!("HStack(alignment: {h_align}, spacing: _{prop_ident}.gap)")
+                    };
+                    let v_align = self.swift_stack_alignment_expr(
+                        file,
+                        comp,
+                        el,
+                        ".leading",
+                        swift_horizontal_alignment,
+                    );
                     out.push_str(&format!(
-                        "{pad}    Group {{\n{pad}        if _{prop_ident}.direction == .row {{\n{pad}            HStack(spacing: _{prop_ident}.gap) {{\n"
+                        "{pad}    Group {{\n{pad}        if _{prop_ident}.direction == .row {{\n{pad}            {h_header} {{\n"
                     ));
                     for c in &el.children {
                         self.emit_child_view(
@@ -498,7 +517,7 @@ impl<'a> SwiftCtx<'a> {
                         );
                     }
                     out.push_str(&format!(
-                        "{pad}            }}\n{pad}        }} else {{\n{pad}            VStack(alignment: .leading, spacing: _{prop_ident}.gap) {{\n"
+                        "{pad}            }}\n{pad}        }} else {{\n{pad}            VStack(alignment: {v_align}, spacing: _{prop_ident}.gap) {{\n"
                     ));
                     for c in &el.children {
                         self.emit_child_view(
@@ -625,14 +644,36 @@ impl<'a> SwiftCtx<'a> {
         });
 
         let header = match (container, spacing_arg) {
-            ("HStack", Some(sp)) => format!("HStack(alignment: .center, {sp})"),
-            ("HStack", None) => "HStack(alignment: .center)".to_string(),
-            ("VStack", Some(sp)) => format!("VStack(alignment: .leading, {sp})"),
-            ("VStack", None) => "VStack(alignment: .leading)".to_string(),
-            ("LazyHStack", Some(sp)) => format!("LazyHStack(alignment: .center, {sp})"),
-            ("LazyHStack", None) => "LazyHStack(alignment: .center)".to_string(),
-            ("LazyVStack", Some(sp)) => format!("LazyVStack(alignment: .leading, {sp})"),
-            ("LazyVStack", None) => "LazyVStack(alignment: .leading)".to_string(),
+            ("HStack" | "LazyHStack", sp) => {
+                let align = self.swift_stack_alignment_expr(
+                    file,
+                    comp,
+                    el,
+                    ".center",
+                    swift_vertical_alignment,
+                );
+                match sp {
+                    Some(sp) => format!("{container}(alignment: {align}, {sp})"),
+                    None => format!("{container}(alignment: {align})"),
+                }
+            }
+            ("VStack" | "LazyVStack", sp) => {
+                let align = self.swift_stack_alignment_expr(
+                    file,
+                    comp,
+                    el,
+                    ".leading",
+                    swift_horizontal_alignment,
+                );
+                match sp {
+                    Some(sp) => format!("{container}(alignment: {align}, {sp})"),
+                    None => format!("{container}(alignment: {align})"),
+                }
+            }
+            ("ZStack", _) => match self.swift_zstack_alignment_expr(file, comp, el) {
+                Some(align) => format!("ZStack(alignment: {align})"),
+                None => "ZStack".to_string(),
+            },
             ("LazyVGrid", sp) => {
                 let cols = el
                     .args

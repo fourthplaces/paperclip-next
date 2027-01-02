@@ -658,4 +658,246 @@ public component Row {
 
         assert_swiftc_typechecks("dotwork_swiftui_string_trigger_proof.swift", swift);
     }
+
+    #[test]
+    fn swiftui_lowers_stack_align_items_across_hstack_vstack_lazy_zstack_mixins_and_variants() {
+        let src = r#"
+target swiftui
+
+public token topAlign = flex-start
+
+public style bottomAlignedRow {
+  align-items: flex-end
+}
+
+public component StackAlignmentMatrix {
+  prop trailing?: string
+  variant topAligned
+  variant rightAligned
+  variant pinnedTop
+  variant stretched
+
+  render VStack root {
+    style { alignItems: leading; gap: 12px }
+    style variant rightAligned { alignItems: trailing }
+
+    HStack topRow {
+      style { gap: 8px; alignItems: flex-start }
+      Text a { text "One" }
+      Text b { text "Two" }
+    }
+
+    VStack centeredCol {
+      style { gap: 12px; alignItems: center }
+      Text c { text "Centered" }
+    }
+
+    HStack mixinRow {
+      style extends bottomAlignedRow { gap: 6px }
+      Text d { text "Bottom" }
+    }
+
+    HStack overriddenMixinRow {
+      style extends bottomAlignedRow {
+        alignItems: flex-start
+        gap: 6px
+      }
+      Text e { text "Local camelCase overrides mixin kebab-case" }
+    }
+
+    HStack baselineRow {
+      style { alignItems: baseline }
+      Text f { text "Baseline" }
+    }
+
+    HStack lastBaselineRow {
+      style { align-items: last-baseline }
+      Text g { text "LastBaseline" }
+    }
+
+    HStack variantRow {
+      style { alignItems: center; gap: 4px }
+      style variant topAligned { alignItems: flex-start }
+      Text h { text "Variant" }
+    }
+
+    HStack stretchResetRow {
+      style { alignItems: flex-start; gap: 4px }
+      style variant stretched { alignItems: stretch }
+      Text s { text "StretchReset" }
+    }
+
+    HStack tokenRow {
+      style { alignItems: var(topAlign) }
+      Text i { text "Token" }
+    }
+
+    HStack defaultRow {
+      style { gap: 8px }
+      Text j { text "Default" }
+    }
+
+    LazyHStack lazyRow {
+      style { alignItems: flex-start; gap: 8px }
+      Text { text "LazyH" }
+    }
+
+    LazyVStack lazyCol {
+      style { alignItems: flex-end; gap: 4px }
+      Text { text "LazyV" }
+    }
+
+    ZStack overlay {
+      style { alignItems: flex-start; justifyContent: flex-end }
+      Text { text "TopTrailing" }
+    }
+
+    ZStack variantOverlay {
+      style { alignItems: center; justifyContent: flex-end }
+      style variant pinnedTop { alignItems: flex-start }
+      Text { text "VariantZStack" }
+    }
+
+    ZStack defaultOverlay {
+      Text { text "Centered" }
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("row.pc", src);
+        let graph = PcGraph::load("row.pc", &loader).expect("load row.pc");
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile swiftui");
+        let swift = &out.swift;
+
+        assert!(
+            swift.contains("VStack(alignment: (rightAligned ? .trailing : .leading), spacing: CGFloat(12))"),
+            "optional prop named `trailing?` must not drop variant `alignItems: trailing`:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: .top, spacing: CGFloat(8))"),
+            "expected HStack alignItems: flex-start -> .top:\n{swift}"
+        );
+        assert!(
+            swift.contains("VStack(alignment: .center, spacing: CGFloat(12))"),
+            "expected VStack alignItems: center -> .center:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: .bottom, spacing: CGFloat(6))"),
+            "expected HStack extended mixin align-items: flex-end -> .bottom:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: .top, spacing: CGFloat(6))"),
+            "local camelCase alignItems must override inherited kebab-case mixin:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: .firstTextBaseline)"),
+            "expected HStack alignItems: baseline -> .firstTextBaseline:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: .lastTextBaseline)"),
+            "expected HStack align-items: last-baseline -> .lastTextBaseline:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: (topAligned ? .top : .center), spacing: CGFloat(4))"),
+            "expected variant HStack alignment ternary:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: (stretched ? .center : .top), spacing: CGFloat(4))"),
+            "expected stretch variant reset back to .center:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: .top)"),
+            "expected token-referenced HStack alignment -> .top:\n{swift}"
+        );
+        assert!(
+            swift.contains("HStack(alignment: .center, spacing: CGFloat(8))"),
+            "expected default HStack alignment -> .center:\n{swift}"
+        );
+        assert!(
+            swift.contains("LazyHStack(alignment: .top, spacing: CGFloat(8))"),
+            "expected LazyHStack alignItems: flex-start -> .top:\n{swift}"
+        );
+        assert!(
+            swift.contains("LazyVStack(alignment: .trailing, spacing: CGFloat(4))"),
+            "expected LazyVStack alignItems: flex-end -> .trailing:\n{swift}"
+        );
+        assert!(
+            swift.contains("ZStack(alignment: .topTrailing)"),
+            "expected ZStack alignItems/justifyContent -> .topTrailing:\n{swift}"
+        );
+        assert!(
+            swift.contains("ZStack(alignment: (pinnedTop ? .topTrailing : .trailing))"),
+            "expected ZStack variant alignment preserving orthogonal justifyContent axis:\n{swift}"
+        );
+        assert!(
+            swift.contains("ZStack {\n"),
+            "expected default ZStack without explicit alignment arg:\n{swift}"
+        );
+
+        assert_swiftc_typechecks("dotwork_swiftui_stack_alignment_proof.swift", swift);
+    }
+
+    #[test]
+    fn swiftui_stack_alignment_supports_element_args_and_css_keyword_variants() {
+        assert_eq!(swift_vertical_alignment("flex-start"), Some(".top"));
+        assert_eq!(swift_vertical_alignment("flex-end"), Some(".bottom"));
+        assert_eq!(swift_vertical_alignment("center"), Some(".center"));
+        assert_eq!(swift_vertical_alignment("first baseline"), Some(".firstTextBaseline"));
+        assert_eq!(swift_vertical_alignment("last-baseline"), Some(".lastTextBaseline"));
+        assert_eq!(swift_vertical_alignment("stretch"), None);
+
+        assert_eq!(swift_horizontal_alignment("flex-start"), Some(".leading"));
+        assert_eq!(swift_horizontal_alignment("center"), Some(".center"));
+        assert_eq!(swift_horizontal_alignment("flex-end"), Some(".trailing"));
+        assert_eq!(swift_horizontal_alignment("stretch"), None);
+
+        assert_eq!(swift_zstack_alignment(Some("flex-start"), None), Some(".top"));
+        assert_eq!(
+            swift_zstack_alignment(Some("flex-end"), Some("flex-start")),
+            Some(".bottomLeading")
+        );
+        assert_eq!(swift_zstack_alignment(Some("topLeading"), None), Some(".topLeading"));
+        assert_eq!(swift_zstack_alignment(Some("stretch"), None), None);
+
+        let src = r#"
+target swiftui
+
+public component ArgAlignments {
+  render VStack(alignment: "trailing") {
+    HStack(alignment: "bottom") {
+      Text { text "ArgBottom" }
+    }
+    HStack(alignment: "bottom") {
+      style { alignItems: flex-start }
+      Text { text "StyleWins" }
+    }
+    ZStack(alignment: "bottomLeading") {
+      Text { text "ZArg" }
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default().with_file("args.pc", src);
+        let graph = PcGraph::load("args.pc", &loader).expect("load args.pc");
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile swiftui");
+        let swift = &out.swift;
+        assert!(swift.contains("VStack(alignment: .trailing)"), "{swift}");
+        assert!(swift.contains("HStack(alignment: .bottom)"), "{swift}");
+        assert!(swift.contains("HStack(alignment: .top)"), "{swift}");
+        assert!(swift.contains("ZStack(alignment: .bottomLeading)"), "{swift}");
+    }
 }
