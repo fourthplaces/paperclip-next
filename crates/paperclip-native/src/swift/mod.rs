@@ -42,6 +42,15 @@ pub struct SwiftUiOptions {
     /// Set `false` for multi-file Swift packages and emit [`swift_paperclip_runtime()`] once into
     /// a shared `PaperclipRuntime.swift` file to avoid duplicate symbol declarations.
     pub emit_runtime_shim: bool,
+    /// When `true` (default), emits per-component `<Name>Overrides` structs, an `overrides:`
+    /// initializer parameter, `.paperclipOverride(...)` view modifiers, `public style` patch
+    /// handles, and the shared override runtime shim. Set `false` for library components where
+    /// callers should not restyle inner parts, keeping the public API small and readable.
+    pub emit_overrides: bool,
+    /// When `true`, emits only design token types (`<Name>Tokens` enums and reactive
+    /// `@Environment` theme structs from `token variant` blocks), omitting named `type`s,
+    /// `public style` patches, components, `#Preview` blocks, and all component support shims.
+    pub tokens_only: bool,
     /// When `true` (default), emits declarations from imported `.pc` files (`ThemeTokens`, shared
     /// `public type`s, `public style`s, and imported components) inline for standalone single-file
     /// compilation. Set `false` for multi-file SwiftPM targets where each `.pc` file compiles to
@@ -70,6 +79,8 @@ impl Default for SwiftUiOptions {
             instrument_bounds: false,
             emit_previews: true,
             emit_runtime_shim: true,
+            emit_overrides: true,
+            tokens_only: false,
             emit_imported_decls: true,
             strict_native: false,
             dev_provenance_file: None,
@@ -157,6 +168,7 @@ pub fn compile_swiftui_app_with_options(
     app_opts.instrument_bounds = false;
     app_opts.emit_previews = false;
     app_opts.emit_runtime_shim = true;
+    app_opts.tokens_only = false;
     app_opts.dev_provenance_file = None;
     let out = compile_swiftui_with_options(graph, &app_opts)?;
 

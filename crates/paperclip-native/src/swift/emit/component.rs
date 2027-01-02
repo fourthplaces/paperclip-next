@@ -203,13 +203,15 @@ impl<'a> SwiftCtx<'a> {
         }
 
         let mut used_init_idents: BTreeSet<String> = [
-            "overrides".to_string(),
             "content".to_string(),
             "body".to_string(),
             "id".to_string(),
         ]
         .into_iter()
         .collect();
+        if has_overrides {
+            used_init_idents.insert("overrides".to_string());
+        }
         for (_, p) in comp.all_props() {
             used_init_idents.insert(escape_swift_ident(&p.name));
         }
@@ -297,11 +299,15 @@ impl<'a> SwiftCtx<'a> {
         }
 
         // Initializer
-        out.push_str(&format!(
-            "\n    {vis}init(\n        {}\n    ) {{\n{}\n    }}\n",
-            init_params.join(",\n        "),
-            init_assigns.join("\n")
-        ));
+        if init_params.is_empty() {
+            out.push_str(&format!("\n    {vis}init() {{}}\n"));
+        } else {
+            out.push_str(&format!(
+                "\n    {vis}init(\n        {}\n    ) {{\n{}\n    }}\n",
+                init_params.join(",\n        "),
+                init_assigns.join("\n")
+            ));
+        }
 
         // Derived variant computed booleans
         for (dv_name, dv_triggers) in &derived_variants {
@@ -508,10 +514,14 @@ impl<'a> SwiftCtx<'a> {
                 .collect::<Vec<_>>()
                 .join(", ");
             out.push_str(&format!("{vis}extension {struct_name} where {where_clause} {{\n"));
-            out.push_str(&format!(
-                "    init(\n        {}\n    ) {{\n",
-                no_slot_params.join(",\n        ")
-            ));
+            if no_slot_params.is_empty() {
+                out.push_str("    init() {\n");
+            } else {
+                out.push_str(&format!(
+                    "    init(\n        {}\n    ) {{\n",
+                    no_slot_params.join(",\n        ")
+                ));
+            }
             let mut init_call_parts = forward_args.clone();
             for slot in &slot_specs {
                 let mut fb_body = String::new();
@@ -584,10 +594,16 @@ impl<'a> SwiftCtx<'a> {
                 }
             }
             out.push_str(&format!("    private let base: {base_type}\n\n"));
-            out.push_str(&format!(
-                "    {vis}init(\n        {}\n    ) {{\n        self.base = {struct_name}({base_call})\n    }}\n\n",
-                init_params.join(",\n        "),
-            ));
+            if init_params.is_empty() {
+                out.push_str(&format!(
+                    "    {vis}init() {{\n        self.base = {struct_name}({base_call})\n    }}\n\n"
+                ));
+            } else {
+                out.push_str(&format!(
+                    "    {vis}init(\n        {}\n    ) {{\n        self.base = {struct_name}({base_call})\n    }}\n\n",
+                    init_params.join(",\n        "),
+                ));
+            }
             out.push_str(&format!(
                 "    {vis}var body: some View {{\n        {ctrl_name}(base: base)\n    }}\n}}\n\n"
             ));
@@ -598,11 +614,18 @@ impl<'a> SwiftCtx<'a> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 out.push_str(&format!("{vis}extension {name} where {where_clause} {{\n"));
-                out.push_str(&format!(
-                    "    init(\n        {}\n    ) {{\n        self.base = {struct_name}({})\n    }}\n}}\n\n",
-                    no_slot_params.join(",\n        "),
-                    forward_args.join(", ")
-                ));
+                if no_slot_params.is_empty() {
+                    out.push_str(&format!(
+                        "    init() {{\n        self.base = {struct_name}({})\n    }}\n}}\n\n",
+                        forward_args.join(", ")
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "    init(\n        {}\n    ) {{\n        self.base = {struct_name}({})\n    }}\n}}\n\n",
+                        no_slot_params.join(",\n        "),
+                        forward_args.join(", ")
+                    ));
+                }
             }
         }
 

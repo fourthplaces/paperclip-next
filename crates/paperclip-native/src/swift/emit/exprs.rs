@@ -615,7 +615,12 @@ impl<'a> SwiftCtx<'a> {
             Expr::Measurement { value, .. } => format_num(*value),
             Expr::HexColor(_) => swift_color_literal(expr),
             Expr::Str(s) | Expr::Keyword(s) => format!("\"{}\"", escape_swift_str(s)),
-            Expr::FunctionCall { name, .. } if name == "rgba" || name == "rgb" => {
+            Expr::FunctionCall { name, .. }
+                if name.eq_ignore_ascii_case("rgba")
+                    || name.eq_ignore_ascii_case("rgb")
+                    || name.eq_ignore_ascii_case("hsla")
+                    || name.eq_ignore_ascii_case("hsl") =>
+            {
                 swift_color_literal(expr)
             }
             other => format!("\"{}\"", escape_swift_str(&format_expr(other))),
@@ -729,7 +734,12 @@ pub(in crate::swift) fn swift_token_type_and_literal(expr: &Expr, ty: Option<&Ty
     }
     match expr {
         Expr::HexColor(_) => ("Color", swift_color_literal(expr)),
-        Expr::FunctionCall { name, .. } if name == "rgba" || name == "rgb" => {
+        Expr::FunctionCall { name, .. }
+            if name.eq_ignore_ascii_case("rgba")
+                || name.eq_ignore_ascii_case("rgb")
+                || name.eq_ignore_ascii_case("hsla")
+                || name.eq_ignore_ascii_case("hsl") =>
+        {
             ("Color", swift_color_literal(expr))
         }
         Expr::FunctionCall { name, args } if name == "continuous" => {
@@ -760,6 +770,9 @@ pub(in crate::swift) fn swift_token_type_and_literal(expr: &Expr, ty: Option<&Ty
         Expr::Measurement { value, .. } => ("CGFloat", format_num(*value)),
         Expr::Number(n) => ("Double", format_num(*n)),
         Expr::Bool(b) => ("Bool", b.to_string()),
+        Expr::Keyword(k) if crate::color::is_named_css_color(k) => {
+            ("Color", swift_color_literal(expr))
+        }
         Expr::Str(s) | Expr::Keyword(s) => ("String", format!("\"{}\"", escape_swift_str(s))),
         other => (
             "String",

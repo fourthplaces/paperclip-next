@@ -14,6 +14,15 @@ impl<'a> SwiftCtx<'a> {
         out: &mut String,
     ) {
         let pad = "    ".repeat(indent);
+        if !self.options.emit_overrides && !el.overrides.is_empty() {
+            self.strict_errors.borrow_mut().push(format!(
+                "{}:{}: Authored `override` block(s) on `{}` in `{}` cannot be emitted when `--no-overrides` (`emit_overrides: false`) is enabled.",
+                file,
+                el.span.line,
+                el.tag,
+                comp.name
+            ));
+        }
         match self.swift_display_visibility(file, comp, &el.styles) {
             SwiftDisplayVisibility::AlwaysVisible => {
                 self.emit_element_view_inner(file, comp, el, indent, prop_types, override_surface, out);

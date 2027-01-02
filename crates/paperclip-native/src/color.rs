@@ -30,20 +30,7 @@ pub fn parse_oklch(expr: &Expr) -> Option<Oklch> {
 }
 
 fn parse_oklch_args(args: &[CallArg]) -> Option<Oklch> {
-    // Flatten spaced tokens (`oklch(0.65 0.16 48 / 0.8)` parses as a single `Expr::Spaced` arg)
-    // as well as comma-separated args (`oklch(0.65, 0.16, 48, 0.8)`).
-    let mut flat: Vec<&Expr> = Vec::new();
-    for a in args {
-        match &a.value {
-            Expr::Spaced(items) => flat.extend(items.iter()),
-            other => flat.push(other),
-        }
-    }
-    // Filter out bare `/` separator if present
-    let vals: Vec<&Expr> = flat
-        .into_iter()
-        .filter(|e| e.as_str_like() != Some("/"))
-        .collect();
+    let vals = flatten_color_call_args(args);
     if vals.len() < 3 {
         return None;
     }
@@ -262,7 +249,137 @@ pub fn oklch_to_srgb(oklch: Oklch) -> (f64, f64, f64) {
     gamut_map_oklch(oklch, oklab_to_linear_srgb)
 }
 
-/// Format an [`Expr`] color (`HexColor`, `rgb`/`rgba`, or `oklch`) into a SwiftUI `Color(...)` literal.
+/// Map a recognized CSS named color to its SwiftUI `Color.<name>` expression.
+pub(crate) fn named_css_color_to_swift(s: &str) -> Option<&'static str> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "transparent" | "clear" => Some("Color.clear"),
+        "black" => Some("Color.black"),
+        "white" => Some("Color.white"),
+        "gray" | "grey" => Some("Color.gray"),
+        "red" => Some("Color.red"),
+        "green" => Some("Color.green"),
+        "blue" => Some("Color.blue"),
+        "orange" => Some("Color.orange"),
+        "yellow" => Some("Color.yellow"),
+        "purple" => Some("Color.purple"),
+        "pink" => Some("Color.pink"),
+        "cyan" => Some("Color.cyan"),
+        "indigo" => Some("Color.indigo"),
+        "mint" => Some("Color.mint"),
+        "teal" => Some("Color.teal"),
+        "brown" => Some("Color.brown"),
+        _ => None,
+    }
+}
+
+/// Returns `true` if `s` is a recognized CSS named color supported by native emitters.
+pub(crate) fn is_named_css_color(s: &str) -> bool {
+    named_css_color_to_swift(s).is_some()
+}
+
+fn flatten_color_call_args(args: &[CallArg]) -> Vec<&Expr> {
+    let mut flat: Vec<&Expr> = Vec::new();
+    for a in args {
+        match &a.value {
+            Expr::Spaced(items) => flat.extend(items.iter()),
+            other => flat.push(other),
+        }
+    }
+    flat.into_iter()
+        .filter(|e| e.as_str_like() != Some("/"))
+        .collect()
+}
+
+fn parse_rgb_channel(expr: &Expr) -> Option<f64> {
+    match expr {
+        Expr::Measurement { value, unit } if unit == "%" && value.is_finite() => {
+            Some((*value / 100.0).clamp(0.0, 1.0))
+        }
+        Expr::Number(n) | Expr::Measurement { value: n, .. } if n.is_finite() => {
+            Some((*n / 255.0).clamp(0.0, 1.0))
+        }
+        other => other.as_str_like().and_then(|s| {
+            let trimmed = s.trim();
+            if let Some(p) = trimmed.strip_suffix('%') {
+                p.parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .map(|v| (v / 100.0).clamp(0.0, 1.0))
+            } else {
+                trimmed
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .map(|v| (v / 255.0).clamp(0.0, 1.0))
+            }
+        }),
+    }
+}
+
+/// Parse `rgb(...)` or `rgba(...)` in both legacy comma-separated (`rgba(0, 0, 0, 0.12)`)
+/// and CSS Color 4 space-separated (`rgb(0 0 0 / 12%)`) syntax into normalized RGBA `(0..1)`.
+pub(crate) fn parse_rgb_rgba_args(args: &[CallArg]) -> Option<(f64, f64, f64, f64)> {
+    let vals = flatten_color_call_args(args);
+    if vals.len() < 3 {
+        return None;
+    }
+    let r = parse_rgb_channel(vals[0])?;
+    let g = parse_rgb_channel(vals[1])?;
+    let b = parse_rgb_channel(vals[2])?;
+    let a = vals.get(3).and_then(|e| parse_alpha(e)).unwrap_or(1.0);
+    Some((r, g, b, a))
+}
+
+/// Parse `hsl(...)` or `hsla(...)` in both comma-separated and CSS Color 4 space-separated
+/// syntax into normalized sRGB RGBA `(0..1)`.
+pub(crate) fn parse_hsl_hsla_args(args: &[CallArg]) -> Option<(f64, f64, f64, f64)> {
+    let vals = flatten_color_call_args(args);
+    if vals.len() < 3 {
+        return None;
+    }
+    let h = parse_hue_deg(vals[0])?;
+    let s = parse_lightness(vals[1])?;
+    let l = parse_lightness(vals[2])?;
+    let a = vals.get(3).and_then(|e| parse_alpha(e)).unwrap_or(1.0);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let h_prime = h / 60.0;
+    let x = c * (1.0 - ((h_prime % 2.0) - 1.0).abs());
+    let (r1, g1, b1) = if h_prime < 1.0 {
+        (c, x, 0.0)
+    } else if h_prime < 2.0 {
+        (x, c, 0.0)
+    } else if h_prime < 3.0 {
+        (0.0, c, x)
+    } else if h_prime < 4.0 {
+        (0.0, x, c)
+    } else if h_prime < 5.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    let m = l - c / 2.0;
+    Some((
+        (r1 + m).clamp(0.0, 1.0),
+        (g1 + m).clamp(0.0, 1.0),
+        (b1 + m).clamp(0.0, 1.0),
+        a,
+    ))
+}
+
+fn parse_hex_rgba_extended(hex: &str) -> (f64, f64, f64, f64) {
+    let h = hex.trim().trim_start_matches('#');
+    if h.len() == 4 && h.is_ascii() {
+        let expand = |i: usize| {
+            let c = &h[i..i + 1];
+            f64::from(u8::from_str_radix(&format!("{c}{c}"), 16).unwrap_or(0)) / 255.0
+        };
+        return (expand(0), expand(1), expand(2), expand(3));
+    }
+    parse_hex_rgba(hex)
+}
+
+/// Format an [`Expr`] color (`HexColor`, `rgb`/`rgba`, `hsl`/`hsla`, `oklch`, or CSS named color)
+/// into a SwiftUI `Color(...)` literal.
 pub fn swift_color_literal_from_expr(expr: &Expr) -> String {
     if let Some(ok) = parse_oklch(expr) {
         let (r, g, b) = oklch_to_display_p3(ok);
@@ -273,18 +390,23 @@ pub fn swift_color_literal_from_expr(expr: &Expr) -> String {
     }
     match expr {
         Expr::HexColor(h) => {
-            let (r, g, b, a) = parse_hex_rgba(h);
+            let (r, g, b, a) = parse_hex_rgba_extended(h);
             format!("Color(red: {r:.4}, green: {g:.4}, blue: {b:.4}, opacity: {a:.4})")
         }
-        Expr::FunctionCall { name, args } if name == "rgba" || name == "rgb" => {
-            let r = args.first().and_then(|a| a.value.as_f64()).unwrap_or(0.0) / 255.0;
-            let g = args.get(1).and_then(|a| a.value.as_f64()).unwrap_or(0.0) / 255.0;
-            let b = args.get(2).and_then(|a| a.value.as_f64()).unwrap_or(0.0) / 255.0;
-            let a = args.get(3).and_then(|a| a.value.as_f64()).unwrap_or(1.0);
+        Expr::FunctionCall { name, args }
+            if name.eq_ignore_ascii_case("rgba") || name.eq_ignore_ascii_case("rgb") =>
+        {
+            let (r, g, b, a) = parse_rgb_rgba_args(args).unwrap_or((0.0, 0.0, 0.0, 1.0));
             format!("Color(red: {r:.4}, green: {g:.4}, blue: {b:.4}, opacity: {a:.4})")
         }
-        Expr::Keyword(k) | Expr::Str(k) if k.eq_ignore_ascii_case("transparent") || k == "clear" => {
-            "Color.clear".to_string()
+        Expr::FunctionCall { name, args }
+            if name.eq_ignore_ascii_case("hsla") || name.eq_ignore_ascii_case("hsl") =>
+        {
+            let (r, g, b, a) = parse_hsl_hsla_args(args).unwrap_or((0.0, 0.0, 0.0, 1.0));
+            format!("Color(red: {r:.4}, green: {g:.4}, blue: {b:.4}, opacity: {a:.4})")
+        }
+        Expr::Keyword(k) | Expr::Str(k) => {
+            named_css_color_to_swift(k).unwrap_or("Color.clear").to_string()
         }
         _ => "Color.clear".to_string(),
     }
@@ -303,11 +425,27 @@ pub fn color_expr_to_hex(expr: &Expr) -> Option<String> {
     }
     match expr {
         Expr::HexColor(h) => Some(h.clone()),
-        Expr::FunctionCall { name, args } if name == "rgba" || name == "rgb" => {
-            let r = args.first().and_then(|a| a.value.as_f64()).unwrap_or(0.0).clamp(0.0, 255.0).round() as u8;
-            let g = args.get(1).and_then(|a| a.value.as_f64()).unwrap_or(0.0).clamp(0.0, 255.0).round() as u8;
-            let b = args.get(2).and_then(|a| a.value.as_f64()).unwrap_or(0.0).clamp(0.0, 255.0).round() as u8;
-            Some(format!("#{r:02x}{g:02x}{b:02x}"))
+        Expr::FunctionCall { name, args }
+            if name.eq_ignore_ascii_case("rgba") || name.eq_ignore_ascii_case("rgb") =>
+        {
+            let (r, g, b, _) = parse_rgb_rgba_args(args)?;
+            Some(format!(
+                "#{:02x}{:02x}{:02x}",
+                (r * 255.0).round() as u8,
+                (g * 255.0).round() as u8,
+                (b * 255.0).round() as u8
+            ))
+        }
+        Expr::FunctionCall { name, args }
+            if name.eq_ignore_ascii_case("hsla") || name.eq_ignore_ascii_case("hsl") =>
+        {
+            let (r, g, b, _) = parse_hsl_hsla_args(args)?;
+            Some(format!(
+                "#{:02x}{:02x}{:02x}",
+                (r * 255.0).round() as u8,
+                (g * 255.0).round() as u8,
+                (b * 255.0).round() as u8
+            ))
         }
         _ => None,
     }
@@ -345,5 +483,32 @@ mod tests {
         let ok = parse_oklch(&doc_a.tokens[0].value).expect("parse alpha oklch");
         assert!((ok.l - 0.5).abs() < 1e-4);
         assert!((ok.alpha - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn rgb_color4_hsl_short_hex_and_named_colors_lower_to_swift_color() {
+        let doc_rgb4 = parse_document("public token s = rgb(0 0 0 / 12%)", "t.pc").unwrap();
+        assert_eq!(
+            swift_color_literal_from_expr(&doc_rgb4.tokens[0].value),
+            "Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.1200)"
+        );
+
+        let doc_hsl = parse_document("public token h = hsla(0, 100%, 50%, 0.5)", "t.pc").unwrap();
+        assert_eq!(
+            swift_color_literal_from_expr(&doc_hsl.tokens[0].value),
+            "Color(red: 1.0000, green: 0.0000, blue: 0.0000, opacity: 0.5000)"
+        );
+
+        let doc_hex4 = parse_document("public token x = #0003", "t.pc").unwrap();
+        assert_eq!(
+            swift_color_literal_from_expr(&doc_hex4.tokens[0].value),
+            "Color(red: 0.0000, green: 0.0000, blue: 0.0000, opacity: 0.2000)"
+        );
+
+        let doc_named = parse_document("public token k = black", "t.pc").unwrap();
+        assert_eq!(
+            swift_color_literal_from_expr(&doc_named.tokens[0].value),
+            "Color.black"
+        );
     }
 }
