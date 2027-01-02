@@ -69,16 +69,13 @@ pub(super) fn scan_swift_env_needs(
     needs
 }
 
-pub(super) fn scan_swift_env_needs_inner(
+pub(super) fn scan_swift_style_blocks_env_needs(
     graph: &PcGraph,
     file: &str,
-    el: &ElementNode,
+    styles: &[StyleBlock],
     needs: &mut SwiftEnvNeeds,
 ) {
-    if el.tag == "DotworkView" {
-        needs.reduce_motion = true;
-    }
-    for sb in &el.styles {
+    for sb in styles {
         for combo in &sb.variant_combos {
             for vname in combo {
                 mark_swift_env_for_portable(vname, needs);
@@ -118,17 +115,44 @@ pub(super) fn scan_swift_env_needs_inner(
             }
         }
     }
-    for child in &el.children {
-        if let ChildNode::Element(cel) = child {
-            scan_swift_env_needs_inner(graph, file, cel, needs);
-        } else if let ChildNode::Slot { children, .. } | ChildNode::Insert { children, .. } = child {
-            for sc in children {
-                if let ChildNode::Element(cel) = sc {
-                    scan_swift_env_needs_inner(graph, file, cel, needs);
-                }
+}
+
+fn scan_swift_children_env_needs(
+    graph: &PcGraph,
+    file: &str,
+    children: &[ChildNode],
+    needs: &mut SwiftEnvNeeds,
+) {
+    for child in children {
+        match child {
+            ChildNode::Element(cel) => scan_swift_env_needs_inner(graph, file, cel, needs),
+            ChildNode::Text { styles, .. } => {
+                scan_swift_style_blocks_env_needs(graph, file, styles, needs);
+            }
+            ChildNode::Slot {
+                styles, children, ..
+            } => {
+                scan_swift_style_blocks_env_needs(graph, file, styles, needs);
+                scan_swift_children_env_needs(graph, file, children, needs);
+            }
+            ChildNode::Insert { children, .. } => {
+                scan_swift_children_env_needs(graph, file, children, needs);
             }
         }
     }
+}
+
+fn scan_swift_env_needs_inner(
+    graph: &PcGraph,
+    file: &str,
+    el: &ElementNode,
+    needs: &mut SwiftEnvNeeds,
+) {
+    if el.tag == "DotworkView" {
+        needs.reduce_motion = true;
+    }
+    scan_swift_style_blocks_env_needs(graph, file, &el.styles, needs);
+    scan_swift_children_env_needs(graph, file, &el.children, needs);
 }
 
 fn swift_os_bool_expr(condition: &str, when_true: bool) -> String {
@@ -565,6 +589,69 @@ pub(super) fn is_swift_accessibility_arg(name: &str) -> bool {
 pub(super) fn is_swift_non_init_arg(name: &str) -> bool {
     matches!(name, "id" | "class" | "className" | "mode") || is_swift_accessibility_arg(name)
 }
+
+pub(super) fn is_generic_or_stack_font_expr(expr: &Expr) -> bool {
+    if matches!(expr, Expr::Comma(_)) {
+        return true;
+    }
+    let Some(raw) = expr.as_str_like() else {
+        return false;
+    };
+    if raw.contains(',') {
+        return true;
+    }
+    matches!(
+        raw.trim().trim_matches('"').trim_matches('\'').to_ascii_lowercase().as_str(),
+        "monospace"
+            | "ui-monospace"
+            | "sf mono"
+            | "menlo"
+            | "courier"
+            | "serif"
+            | "ui-serif"
+            | "georgia"
+            | "new york"
+            | "system-ui"
+            | "sans-serif"
+            | "-apple-system"
+            | "sf pro"
+    )
+}
+
+pub(super) const SWIFT_FONT_WEIGHT_HELPER: &str = r#"private func _pcFontWeight(_ w: Double) -> Font.Weight {
+    switch Int(w.rounded()) {
+    case ..<150: return .ultraLight
+    case 150...249: return .thin
+    case 250...349: return .light
+    case 350...449: return .regular
+    case 450...549: return .medium
+    case 550...649: return .semibold
+    case 650...749: return .bold
+    case 750...849: return .heavy
+    default: return .black
+    }
+}
+"#;
+
+pub(super) const SWIFT_DYNAMIC_FONT_HELPER: &str = r#"private func _pcFont(family: String, size: CGFloat, weight: Font.Weight? = nil) -> Font {
+    let primary = family
+        .split(separator: ",")
+        .first
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\"'")) }
+        ?? family
+    switch primary.lowercased() {
+    case "monospace", "ui-monospace", "sf mono", "menlo", "courier":
+        return weight.map { .system(size: size, weight: $0, design: .monospaced) } ?? .system(size: size, design: .monospaced)
+    case "serif", "ui-serif", "georgia", "new york":
+        return weight.map { .system(size: size, weight: $0, design: .serif) } ?? .system(size: size, design: .serif)
+    case "system-ui", "sans-serif", "-apple-system", "sf pro", "":
+        return weight.map { .system(size: size, weight: $0) } ?? .system(size: size)
+    default:
+        let f = Font.custom(primary, size: size)
+        return weight.map { f.weight($0) } ?? f
+    }
+}
+"#;
 
 pub(super) const SWIFT_OPT_A11Y_HELPER: &str = r#"private extension View {
     @ViewBuilder

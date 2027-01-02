@@ -1096,4 +1096,333 @@ public component Shell {
         assert!(swift.contains(".accessibilityLabel(\"Due date\")"), "{swift}");
         assert!(swift.contains(".buttonStyle(.brandSecondary)"), "slot global Button should resolve token buttonStyle:\n{swift}");
     }
+
+    #[test]
+    fn swiftui_reads_variant_tokens_at_runtime_in_fonts_slots_and_local_files() {
+        let tokens = r#"
+public variant dark
+public token ink: color = #111111
+public token small: length = 13px
+public token gap: length = 8px
+public token face: string = "Example Serif"
+public token mono: string = "monospace"
+public token titleFont = { family: face, size: small }
+public style sharedText {
+  fontFamily: face
+  fontSize: small
+  color: ink
+}
+token variant dark {
+  ink: #ffffff
+  small: 15px
+  gap: 10px
+  face: "Example Sans"
+}
+"#;
+        let row = r#"
+target swiftui
+import "./tokens.pc" as t
+
+public component Row {
+  render HStack root {
+    style { gap: t.gap }
+    slot lead {
+      style { fontFamily: t.face; fontSize: t.small; color: t.ink; accentColor: t.ink }
+      style variant dark { color: #ffffff }
+      style global "Button" { color: t.ink }
+    }
+    Text words {
+      style { fontFamily: t.face; fontSize: t.small; color: t.ink }
+      text "Hello"
+    }
+    Text shorthand {
+      style { font: t.titleFont; color: t.ink }
+      text "Shorthand"
+    }
+    Text extended {
+      style extends t.sharedText
+      text "Extended"
+    }
+    Text monoNote {
+      style { fontFamily: t.mono; fontSize: t.small; color: t.ink }
+      text "Mono"
+    }
+  }
+}
+"#;
+        let loader = MemoryFileLoader::default()
+            .with_file("tokens.pc", tokens)
+            .with_file("Row.pc", row);
+        let graph = PcGraph::load("Row.pc", &loader).expect("load Row.pc");
+        let out = compile_swiftui_with_options(
+            &graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile Row.pc");
+        let swift = &out.swift;
+        assert!(
+            swift.contains("@Environment(\\.colorScheme) private var _pcColorScheme"),
+            "slot portable `style variant dark` must declare @Environment(\\.colorScheme):\n{swift}"
+        );
+        let body_slice = swift
+            .split("public var body: some View {")
+            .nth(1)
+            .expect("expected Row.body");
+
+        assert!(
+            body_slice.contains("HStack(alignment: .center, spacing: _pcEnvTheme.gap)"),
+            "expected reactive gap on HStack:\n{body_slice}"
+        );
+        assert!(
+            body_slice.contains(".font(.custom(_pcEnvTheme.face, size: _pcEnvTheme.small))")
+                && body_slice.contains(".tint(_pcEnvTheme.ink)"),
+            "expected reactive fontFamily, fontSize, accentColor, and global Button tint on slot:\n{body_slice}"
+        );
+        assert!(
+            body_slice.contains(".font(.custom(_pcEnvTheme.face, size: PaperclipStylePatch.resolve(overrides.words, activeVariants: _pcActiveVariants).fontSize ?? _pcEnvTheme.small))"),
+            "expected reactive fontFamily + fontSize on element:\n{body_slice}"
+        );
+        assert!(
+            body_slice.contains(".font(.custom(_pcEnvTheme.face, size: PaperclipStylePatch.resolve(overrides.shorthand, activeVariants: _pcActiveVariants).fontSize ?? _pcEnvTheme.small))"),
+            "expected reactive font shorthand on element:\n{body_slice}"
+        );
+        assert!(
+            body_slice.contains(".font(.custom(_pcEnvTheme.face, size: PaperclipStylePatch.resolve(overrides.extended, activeVariants: _pcActiveVariants).fontSize ?? _pcEnvTheme.small))"),
+            "expected reactive style extends mixin on element:\n{body_slice}"
+        );
+        assert!(
+            body_slice.contains(".font(.system(size: PaperclipStylePatch.resolve(overrides.monoNote, activeVariants: _pcActiveVariants).fontSize ?? _pcEnvTheme.small, design: .monospaced))"),
+            "expected non-overridden monospace token to preserve .monospaced design with reactive size:\n{body_slice}"
+        );
+        assert!(
+            !body_slice.contains("Example Serif") && !body_slice.contains("0.0667"),
+            "Row.body must not hardcode light-mode default values:\n{body_slice}"
+        );
+
+        // Same-file tokens with variants (bare + namespaced + prop default static fallback)
+        let same_file = r#"
+target swiftui
+public variant dark
+public token ink: color = #111111
+public token small: length = 13px
+public token gap: length = 8px
+public token face: string = "Example Serif"
+namespace ns {
+  public token altInk: color = #222222
+  public token altSize: length = 12px
+  public token altFace: string = "Alt Serif"
+}
+token variant dark {
+  ink: #ffffff
+  small: 15px
+  gap: 10px
+  face: "Example Sans"
+  ns.altInk: #eeeeee
+  ns.altSize: 16px
+  ns.altFace: "Alt Sans"
+}
+
+public component SameRow {
+  prop fallbackTint: color = ink
+  render HStack root {
+    style { gap: gap }
+    slot lead { style { fontFamily: face; fontSize: small; color: ink } }
+    Text words {
+      style { fontFamily: face; fontSize: small; color: ink }
+      text "Hello"
+    }
+    Text namespaced {
+      style { fontFamily: ns.altFace; fontSize: ns.altSize; color: ns.altInk }
+      text "Namespaced"
+    }
+    Text tinted {
+      style { color: fallbackTint }
+      text "Prop"
+    }
+  }
+}
+"#;
+        let sf_loader = MemoryFileLoader::default().with_file("SameRow.pc", same_file);
+        let sf_graph = PcGraph::load("SameRow.pc", &sf_loader).expect("load SameRow.pc");
+        let sf_out = compile_swiftui_with_options(
+            &sf_graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile SameRow.pc");
+        let sf_swift = &sf_out.swift;
+        assert!(
+            sf_swift.contains("fallbackTint: Color = SameRowTokens.ink"),
+            "prop default outside View.body must use static token enum:\n{sf_swift}"
+        );
+        let sf_body = sf_swift
+            .split("public var body: some View {")
+            .nth(1)
+            .expect("expected SameRow.body");
+        assert!(
+            sf_body.contains("HStack(alignment: .center, spacing: _pcEnvSameRow.gap)"),
+            "expected same-file reactive gap:\n{sf_body}"
+        );
+        assert!(
+            sf_body.contains("content()\n                .foregroundStyle(_pcEnvSameRow.ink)\n                .font(.custom(_pcEnvSameRow.face, size: _pcEnvSameRow.small))"),
+            "expected same-file reactive slot color, fontFamily, fontSize:\n{sf_body}"
+        );
+        assert!(
+            sf_body.contains(".foregroundStyle(PaperclipStylePatch.resolve(overrides.words, activeVariants: _pcActiveVariants).color ?? (_pcEnvSameRow.ink))")
+                && sf_body.contains(".font(.custom(_pcEnvSameRow.face, size: PaperclipStylePatch.resolve(overrides.words, activeVariants: _pcActiveVariants).fontSize ?? _pcEnvSameRow.small))"),
+            "expected same-file reactive element styles:\n{sf_body}"
+        );
+        assert!(
+            sf_body.contains("_pcEnvSameRow.nsAltInk")
+                && sf_body.contains("_pcEnvSameRow.nsAltFace")
+                && sf_body.contains("_pcEnvSameRow.nsAltSize"),
+            "expected same-file namespaced reactive tokens:\n{sf_body}"
+        );
+        assert!(
+            sf_body.contains(".foregroundStyle(PaperclipStylePatch.resolve(overrides.tinted, activeVariants: _pcActiveVariants).color ?? (fallbackTint))"),
+            "component prop must remain bound directly:\n{sf_body}"
+        );
+        assert!(
+            !sf_body.contains("Example Serif")
+                && !sf_body.contains("Alt Serif")
+                && !sf_body.contains("0.0667")
+                && !sf_body.contains("CGFloat(8)"),
+            "SameRow.body must not hardcode default values for variant tokens:\n{sf_body}"
+        );
+
+        assert_swiftc_typechecks("paperclip_variant_tokens_imported.swift", swift);
+        assert_swiftc_typechecks("paperclip_variant_tokens_same_file.swift", sf_swift);
+    }
+
+    #[test]
+    fn swiftui_variant_tokens_handle_dual_themes_prop_types_static_coercion_and_reactive_metrics() {
+        // 1. Dual local + imported themes with a `public style` referencing BOTH themes
+        let imported_tokens = r#"
+public variant dark
+public token ink: color = #111111
+token variant dark {
+  ink: #ffffff
+}
+"#;
+        let dual_row = r#"
+target swiftui
+import "./tokens.pc" as t
+
+public variant dark
+public token localBg: color = #f5f5f5
+public token weightTok: number = 400
+public token lhMult: number = 1.2
+public token genericFace: string = "monospace"
+token variant dark {
+  localBg: #1a1a1a
+  weightTok: 700
+  lhMult: 1.8
+  genericFace: "serif"
+}
+
+public style sharedCard {
+  color: t.ink
+  background: localBg
+}
+
+public component DualThemeRow {
+  render VStack root {
+    style extends sharedCard
+    Text words {
+      style {
+        color: t.ink
+        background: localBg
+        fontFamily: genericFace
+        fontSize: 14px
+        fontWeight: weightTok
+        lineHeight: lhMult
+      }
+      text "Dual"
+    }
+  }
+}
+"#;
+        let dual_loader = MemoryFileLoader::default()
+            .with_file("tokens.pc", imported_tokens)
+            .with_file("DualRow.pc", dual_row);
+        let dual_graph = PcGraph::load("DualRow.pc", &dual_loader).expect("load DualRow.pc");
+        let dual_swift = compile_swiftui_with_options(
+            &dual_graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile DualRow.pc")
+        .swift;
+
+        assert!(
+            dual_swift.contains("_pcFontWeight(Double(_pcEnvDualRow.weightTok))"),
+            "reactive fontWeight token must read from @Environment:\n{dual_swift}"
+        );
+        assert!(
+            dual_swift.contains("((CGFloat(_pcEnvDualRow.lhMult)) - CGFloat(1))"),
+            "reactive unitless lineHeight token must compute dynamically:\n{dual_swift}"
+        );
+        assert!(
+            dual_swift.contains("_pcFont(family: _pcEnvDualRow.genericFace"),
+            "overridden generic fontFamily token must use _pcFont dynamic dispatcher:\n{dual_swift}"
+        );
+        assert_swiftc_typechecks("paperclip_dual_theme_reactive_metrics.swift", &dual_swift);
+
+        // 2. Prop typing/optionality/shadowing + static `number` token -> `CGFloat` coercion
+        let prop_edge = r#"
+target swiftui
+
+public token boxW: number = 120
+
+public component PropAndStaticEdge {
+  prop size: number = 16
+  prop family: string?
+  prop monospace: bool = false
+
+  render VStack box {
+    style { width: boxW }
+    Text headline {
+      style { fontSize: size; fontFamily: family }
+      text "Typed"
+    }
+    Text code {
+      style { fontFamily: monospace; fontSize: 13px }
+      text "Shadowed"
+    }
+  }
+}
+"#;
+        let edge_loader = MemoryFileLoader::default().with_file("Edge.pc", prop_edge);
+        let edge_graph = PcGraph::load("Edge.pc", &edge_loader).expect("load Edge.pc");
+        let edge_swift = compile_swiftui_with_options(
+            &edge_graph,
+            &SwiftUiOptions {
+                emit_previews: false,
+                ..Default::default()
+            },
+        )
+        .expect("compile Edge.pc")
+        .swift;
+
+        assert!(
+            edge_swift.contains("CGFloat(EdgeTokens.boxW)"),
+            "static Double token in CGFloat width position must coerce via CGFloat(...):\n{edge_swift}"
+        );
+        assert!(
+            edge_swift.contains("CGFloat(size)"),
+            "Double prop in CGFloat fontSize position must coerce via CGFloat(...):\n{edge_swift}"
+        );
+        assert!(
+            edge_swift.contains("design: .monospaced"),
+            "Bool prop named `monospace` must not shadow CSS fontFamily: monospace:\n{edge_swift}"
+        );
+        assert_swiftc_typechecks("paperclip_prop_and_static_coercion.swift", &edge_swift);
+    }
 }

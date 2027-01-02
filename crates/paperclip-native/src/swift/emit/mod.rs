@@ -60,13 +60,20 @@ pub(super) struct SwiftEnvThemeInfo {
     pub(super) surface_method: String,
     /// Map token key (`"ground"`, `"color.ground"`) -> Swift stored field ident (`"ground"`, `"colorGround"`).
     pub(super) fields: BTreeMap<String, String>,
+    /// Swift stored field ident -> Swift type name (`"Color"`, `"CGFloat"`, `"Double"`, `"String"`, ...).
+    pub(super) field_types: BTreeMap<String, &'static str>,
+    /// Swift stored field idents that are overridden by at least one `token variant` block.
+    pub(super) overridden_fields: BTreeSet<String>,
+    /// Variant-overridden string font-family fields where the default or any variant override uses
+    /// a CSS generic family (`monospace`/`serif`/`system-ui`) or comma-separated font stack.
+    pub(super) overridden_generic_font_fields: BTreeSet<String>,
 }
 
 pub(super) struct SwiftCtx<'a> {
     pub(super) graph: &'a PcGraph,
     pub(super) options: SwiftUiOptions,
-    /// Map `(file, token_name)` -> Swift qualified reference (e.g. `ThemeTokens.space04`).
-    pub(super) token_refs: BTreeMap<(String, String), String>,
+    /// Map `(file, token_name)` -> `(Swift qualified reference, optional Swift type)`.
+    pub(super) token_refs: BTreeMap<(String, String), (String, Option<&'static str>)>,
     /// Themeable token files (with `token variant` blocks) lowered to reactive SwiftUI `@Environment` structs.
     pub(super) env_themes: BTreeMap<String, SwiftEnvThemeInfo>,
     /// True while emitting a SwiftUI `View.body` (reads `@Environment` themes instead of static constants).
@@ -85,6 +92,8 @@ pub(super) struct SwiftCtx<'a> {
     pub(super) uses_glass_helper: std::cell::Cell<bool>,
     pub(super) uses_viewport_helper: std::cell::Cell<bool>,
     pub(super) uses_opt_a11y_helper: std::cell::Cell<bool>,
+    pub(super) uses_font_weight_helper: std::cell::Cell<bool>,
+    pub(super) uses_dynamic_font_helper: std::cell::Cell<bool>,
     pub(super) uses_dotwork_view: std::cell::Cell<bool>,
     pub(super) uses_provenance: std::cell::Cell<bool>,
     pub(super) extra_imports: std::cell::RefCell<BTreeSet<String>>,
@@ -111,6 +120,8 @@ impl<'a> SwiftCtx<'a> {
             uses_glass_helper: std::cell::Cell::new(false),
             uses_viewport_helper: std::cell::Cell::new(false),
             uses_opt_a11y_helper: std::cell::Cell::new(false),
+            uses_font_weight_helper: std::cell::Cell::new(false),
+            uses_dynamic_font_helper: std::cell::Cell::new(false),
             uses_dotwork_view: std::cell::Cell::new(false),
             uses_provenance: std::cell::Cell::new(false),
             extra_imports: std::cell::RefCell::new(BTreeSet::new()),
@@ -298,7 +309,7 @@ impl<'a> SwiftCtx<'a> {
                 if let Some(m) = ext_mod {
                     self.token_refs.insert(
                         (file.clone(), key.clone()),
-                        format!("{m}.{enum_name}.{swift_ident}"),
+                        (format!("{m}.{enum_name}.{swift_ident}"), None),
                     );
                 } else {
                     let chain = self.effective_target_chain();
@@ -319,7 +330,7 @@ impl<'a> SwiftCtx<'a> {
                     }
                     self.token_refs.insert(
                         (file.clone(), key.clone()),
-                        format!("{enum_name}.{swift_ident}"),
+                        (format!("{enum_name}.{swift_ident}"), Some(ty)),
                     );
                     field_map.insert(key.clone(), swift_ident.clone());
                     if ns.is_none() {
@@ -348,6 +359,46 @@ impl<'a> SwiftCtx<'a> {
                     };
                     let var_name = format!("_pcEnv{}", sanitize_swift_type_name(base_stem));
 
+                    let field_types: BTreeMap<String, &'static str> = file_fields
+                        .iter()
+                        .map(|(_, ident, ty, _, _)| (ident.clone(), *ty))
+                        .collect();
+                    let mut overridden_fields = BTreeSet::new();
+                    let mut overridden_generic_font_fields = BTreeSet::new();
+                    let chain = self.effective_target_chain();
+                    for (ns, tv) in &file_tvs {
+                        for ov in &tv.overrides {
+                            if let Some(ident) =
+                                resolve_theme_field_ident(&field_map, ns.as_deref(), &ov.target)
+                            {
+                                overridden_fields.insert(ident.clone());
+                                let ov_resolved = paperclip::resolve_select_expr(
+                                    &self.graph.resolve_expr(file, &ov.value),
+                                    &chain,
+                                );
+                                if is_generic_or_stack_font_expr(&ov_resolved) {
+                                    overridden_generic_font_fields.insert(ident);
+                                }
+                            }
+                        }
+                    }
+                    for (ns, tok) in collect_doc_tokens(doc) {
+                        let key = match ns {
+                            Some(n) => format!("{n}.{}", tok.name),
+                            None => tok.name.clone(),
+                        };
+                        let ident = swift_camel_ident(&key.replace('.', "_"));
+                        if overridden_fields.contains(&ident) {
+                            let def_resolved = paperclip::resolve_select_expr(
+                                &self.graph.resolve_expr(file, &tok.value),
+                                &chain,
+                            );
+                            if is_generic_or_stack_font_expr(&def_resolved) {
+                                overridden_generic_font_fields.insert(ident);
+                            }
+                        }
+                    }
+
                     if emit_this_file {
                         self.emit_swift_env_theme(
                             file,
@@ -369,6 +420,9 @@ impl<'a> SwiftCtx<'a> {
                             var_name,
                             surface_method,
                             fields: field_map,
+                            field_types,
+                            overridden_fields,
+                            overridden_generic_font_fields,
                         },
                     );
                 }
@@ -471,10 +525,10 @@ impl<'a> SwiftCtx<'a> {
                     style_entries.push(format!(
                         "    public static let {ident} = {patch_expr}"
                     ));
-                    // If this graph has a reactive `@Environment` theme struct and this `public style`
-                    // references theme tokens, also emit a theme-aware overload so Swift app code
-                    // reacts live to all Light/Dark/Page/Accent/mode changes!
-                    if let Some(theme_info) = self.env_themes.values().next() {
+                    // If this graph has reactive `@Environment` theme structs and this `public style`
+                    // references theme tokens, emit a theme-aware overload carrying every referenced
+                    // theme struct so Swift app code reacts live to all theme variant changes.
+                    if !self.env_themes.is_empty() {
                         let mut raw_flat = BTreeMap::new();
                         let mut visited = BTreeSet::new();
                         self.collect_flattened_raw_style_block(file, st, &mut raw_flat, &mut visited);
@@ -500,11 +554,31 @@ impl<'a> SwiftCtx<'a> {
                         if reactive_base.is_some() || !reactive_variants.is_empty() {
                             let r_expr =
                                 attach_swift_variant_styles(reactive_base, &reactive_variants);
-                            if r_expr.contains(&format!("{}.", theme_info.var_name)) {
+                            let referenced_themes: Vec<&SwiftEnvThemeInfo> = self
+                                .env_themes
+                                .values()
+                                .filter(|ti| r_expr.contains(&format!("{}.", ti.var_name)))
+                                .collect();
+                            if referenced_themes.len() == 1 {
+                                let ti = referenced_themes[0];
                                 style_entries.push(format!(
                                     "    public static func {ident}(_ {}: {}) -> PaperclipStylePatch {{\n        {r_expr}\n    }}",
-                                    theme_info.var_name,
-                                    theme_info.struct_name
+                                    ti.var_name,
+                                    ti.struct_name
+                                ));
+                            } else if referenced_themes.len() > 1 {
+                                let params: Vec<String> = referenced_themes
+                                    .iter()
+                                    .map(|ti| {
+                                        format!(
+                                            "{} {}: {}",
+                                            ti.env_key, ti.var_name, ti.struct_name
+                                        )
+                                    })
+                                    .collect();
+                                style_entries.push(format!(
+                                    "    public static func {ident}({}) -> PaperclipStylePatch {{\n        {r_expr}\n    }}",
+                                    params.join(", ")
                                 ));
                             }
                         }
@@ -605,6 +679,14 @@ impl<'a> SwiftCtx<'a> {
             out.push_str(SWIFT_OPT_A11Y_HELPER);
             out.push('\n');
         }
+        if self.uses_font_weight_helper.get() {
+            out.push_str(SWIFT_FONT_WEIGHT_HELPER);
+            out.push('\n');
+        }
+        if self.uses_dynamic_font_helper.get() {
+            out.push_str(SWIFT_DYNAMIC_FONT_HELPER);
+            out.push('\n');
+        }
         out.push_str(&body);
 
         Ok(SwiftUiOutput {
@@ -670,20 +752,7 @@ impl<'a> SwiftCtx<'a> {
         );
 
         let resolve_target_ident = |ns: Option<&str>, target: &RefPath| -> Option<String> {
-            let joined = target.segments.join(".");
-            if let Some(id) = field_map.get(&joined) {
-                return Some(id.clone());
-            }
-            if let Some(prefix) = ns {
-                let prefixed = format!("{prefix}.{joined}");
-                if let Some(id) = field_map.get(&prefixed) {
-                    return Some(id.clone());
-                }
-            }
-            target
-                .segments
-                .last()
-                .and_then(|last| field_map.get(last).cloned())
+            resolve_theme_field_ident(field_map, ns, target)
         };
 
         let resolve_override_rhs =
@@ -1049,6 +1118,27 @@ impl<'a> SwiftCtx<'a> {
             }
         }
     }
+}
+
+fn resolve_theme_field_ident(
+    field_map: &BTreeMap<String, String>,
+    ns: Option<&str>,
+    target: &RefPath,
+) -> Option<String> {
+    let joined = target.segments.join(".");
+    if let Some(id) = field_map.get(&joined) {
+        return Some(id.clone());
+    }
+    if let Some(prefix) = ns {
+        let prefixed = format!("{prefix}.{joined}");
+        if let Some(id) = field_map.get(&prefixed) {
+            return Some(id.clone());
+        }
+    }
+    target
+        .segments
+        .last()
+        .and_then(|last| field_map.get(last).cloned())
 }
 
 mod component;

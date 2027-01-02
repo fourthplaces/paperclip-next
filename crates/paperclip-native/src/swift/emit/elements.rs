@@ -628,18 +628,17 @@ impl<'a> SwiftCtx<'a> {
             }
         };
 
-        let spacing_arg = base_decls.get("gap").map(|g| {
-            format!(
-                "spacing: {}",
-                self.swift_expr_for_type(
-                    file,
-                    g,
-                    Some(&TypeExpr::Primitive {
-                        primitive: PrimitiveType::Length
-                    })
-                )
+        let spacing_arg = self
+            .swift_layered_style_expr(
+                file,
+                comp,
+                el,
+                &["gap"],
+                PrimitiveType::Length,
+                "0",
+                prop_types,
             )
-        });
+            .map(|sp| format!("spacing: {sp}"));
 
         let header = match (container, spacing_arg) {
             ("HStack" | "LazyHStack", sp) => {

@@ -691,32 +691,15 @@ impl<'a> SwiftCtx<'a> {
                 // Support direct reactive theme color tokens (`accentRole: t.accent`) -> `_pcEnvTheme.hex("accent")`
                 // as well as explicit hex string props (`accentRole: accentHex`).
                 let resolve_role_hex = |v: &Expr| -> String {
-                    if let Expr::Var(path) | Expr::Reference(path) = v {
-                        if let Some((tok_file, tok)) = self.graph.resolve_token(file, path) {
-                            let tail_key = if path.segments.len() >= 3 {
-                                path.segments[1..].join(".")
-                            } else {
-                                path.segments.join(".")
-                            };
-                            let last_key = path
-                                .segments
-                                .last()
-                                .cloned()
-                                .unwrap_or_else(|| tok.name.clone());
-                            if let Some(env_info) = self.env_themes.get(&tok_file) {
-                                if let Some(field) = env_info
-                                    .fields
-                                    .get(&tail_key)
-                                    .or_else(|| env_info.fields.get(&last_key))
-                                    .or_else(|| env_info.fields.get(&tok.name))
-                                {
-                                    return format!("{}.hex(\"{field}\")", env_info.var_name);
-                                }
-                            }
-                            let resolved = self.graph.resolve_expr(file, v);
-                            if let Some(hex) = color_expr_to_hex(&resolved) {
-                                return format!("\"{hex}\"");
-                            }
+                    if let Some((tok_file, path, tok)) = self.resolve_token_ref_in_expr(file, v) {
+                        if let Some((env_info, field)) =
+                            self.lookup_env_theme_field(file, &tok_file, &path, tok)
+                        {
+                            return format!("{}.hex(\"{field}\")", env_info.var_name);
+                        }
+                        let resolved = self.graph.resolve_expr(file, v);
+                        if let Some(hex) = color_expr_to_hex(&resolved) {
+                            return format!("\"{hex}\"");
                         }
                     }
                     self.swift_prop_or_expr(file, comp, v, None)

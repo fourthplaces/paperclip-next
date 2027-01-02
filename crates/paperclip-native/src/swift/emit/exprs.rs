@@ -211,52 +211,150 @@ impl<'a> SwiftCtx<'a> {
         }
     }
 
+    /// Extract a token reference from `Expr::Var`, `Expr::Reference`, or same-file `Expr::Keyword`.
+    pub(in crate::swift) fn resolve_token_ref_in_expr<'b>(
+        &'b self,
+        file: &str,
+        expr: &Expr,
+    ) -> Option<(String, RefPath, &'b TokenDecl)> {
+        let path = match expr {
+            Expr::Var(p) | Expr::Reference(p) => p.clone(),
+            Expr::Keyword(k) => RefPath::single(k.as_str()),
+            _ => return None,
+        };
+        let (tok_file, tok) = self.graph.resolve_token(file, &path)?;
+        Some((tok_file, path, tok))
+    }
+
+    fn token_lookup_keys(
+        file: &str,
+        tok_file: &str,
+        path: &RefPath,
+        tok: &TokenDecl,
+    ) -> Vec<String> {
+        let full_key = path.segments.join(".");
+        let imported_key = (path.segments.len() >= 2).then(|| path.segments[1..].join("."));
+        let last_key = path
+            .segments
+            .last()
+            .cloned()
+            .unwrap_or_else(|| tok.name.clone());
+        let mut keys = Vec::with_capacity(4);
+        if tok_file != file {
+            if let Some(ik) = imported_key {
+                keys.push(ik);
+            }
+            keys.push(full_key);
+        } else {
+            keys.push(full_key);
+            if let Some(ik) = imported_key {
+                keys.push(ik);
+            }
+        }
+        keys.push(last_key);
+        keys.push(tok.name.clone());
+        keys
+    }
+
+    /// Look up the Swift field identifier inside `env_themes[tok_file]` for a resolved token path,
+    /// handling imported (`t.ink`, `t.ns.ink`), same-file bare (`ink`), and same-file namespaced
+    /// (`ns.ink`, `a.b.ink`) references uniformly.
+    pub(in crate::swift) fn lookup_env_theme_field(
+        &self,
+        file: &str,
+        tok_file: &str,
+        path: &RefPath,
+        tok: &TokenDecl,
+    ) -> Option<(&SwiftEnvThemeInfo, String)> {
+        let env_info = self.env_themes.get(tok_file)?;
+        let field = Self::token_lookup_keys(file, tok_file, path, tok)
+            .into_iter()
+            .find_map(|k| env_info.fields.get(&k))?;
+        Some((env_info, field.clone()))
+    }
+
+    /// Resolve a token expression (`t.ink`, `var(t.ink)`, or same-file `ink`) to its Swift
+    /// expression: reactive `@Environment` `_pcEnv<Stem>.<field>` inside `View.body` / theme style
+    /// helpers when the token's file defines `token variant`s, or static `<File>Tokens.<field>`.
+    ///
+    /// Returns `(swift_expr, field_swift_type, is_reactive_env, is_variant_overridden)`.
+    pub(in crate::swift) fn resolve_swift_token_expr(
+        &self,
+        file: &str,
+        expr: &Expr,
+    ) -> Option<(String, Option<&'static str>, bool, bool)> {
+        let (tok_file, path, tok) = self.resolve_token_ref_in_expr(file, expr)?;
+        if self.in_view_body.get() || self.in_theme_style_func.get() {
+            if let Some((env_info, field)) =
+                self.lookup_env_theme_field(file, &tok_file, &path, tok)
+            {
+                let field_ty = env_info.field_types.get(&field).copied();
+                let is_overridden = env_info.overridden_fields.contains(&field);
+                return Some((
+                    format!("{}.{field}", env_info.var_name),
+                    field_ty,
+                    true,
+                    is_overridden,
+                ));
+            }
+        }
+        let (swift_ref, field_ty) = Self::token_lookup_keys(file, &tok_file, &path, tok)
+            .into_iter()
+            .find_map(|k| self.token_refs.get(&(tok_file.clone(), k)))?;
+        Some((swift_ref.clone(), *field_ty, false, false))
+    }
+
     pub(in crate::swift) fn swift_expr_for_type(
         &self,
         file: &str,
         expr: &Expr,
         ty: Option<&TypeExpr>,
     ) -> String {
-        // Preserve symbolic token references (`var(theme.space04)` -> `ThemeTokens.space04` or `@Environment` `_pcEnvTheme.space04`)!
-        if let Expr::Var(path) | Expr::Reference(path) = expr {
-            let wrap_if_insets = |sym: String| -> String {
-                if matches!(ty, Some(TypeExpr::Primitive { primitive: PrimitiveType::Insets })) {
-                    format!("EdgeInsets(top: {sym}, leading: {sym}, bottom: {sym}, trailing: {sym})")
-                } else {
-                    sym
-                }
-            };
-            if let Some((tok_file, tok)) = self.graph.resolve_token(file, path) {
-                let tail_key = if path.segments.len() >= 3 {
-                    path.segments[1..].join(".")
-                } else {
-                    path.segments.join(".")
+        // Preserve symbolic token references (`var(theme.space04)`, `t.ink`, and same-file `ink`
+        // -> `ThemeTokens.space04` or reactive `@Environment` `_pcEnvTheme.space04`).
+        // Do not shadow explicit enum literal union cases when a keyword matches a union variant.
+        let keyword_matches_literal_union = match (expr, ty) {
+            (Expr::Keyword(k), Some(te)) => {
+                literal_union_strings(te)
+                    .is_some_and(|opts| opts.iter().any(|o| o == k))
+                    || self
+                        .graph
+                        .resolve_type_expr(file, te)
+                        .and_then(|(_, resolved)| literal_union_strings(&resolved))
+                        .is_some_and(|opts| opts.iter().any(|o| o == k))
+            }
+            _ => false,
+        };
+        if !keyword_matches_literal_union {
+            if let Some((sym, field_ty, _, _)) = self.resolve_swift_token_expr(file, expr) {
+                let effective_ty = match ty {
+                    Some(TypeExpr::Optional { inner }) => Some(inner.as_ref()),
+                    other => other,
                 };
-                let last_key = path
-                    .segments
-                    .last()
-                    .cloned()
-                    .unwrap_or_else(|| tok.name.clone());
-                // Inside `View.body` or reactive `public style` func, read `@Environment` theme when available!
-                if self.in_view_body.get() || self.in_theme_style_func.get() {
-                    if let Some(env_info) = self.env_themes.get(&tok_file) {
-                        if let Some(field) = env_info
-                            .fields
-                            .get(&tail_key)
-                            .or_else(|| env_info.fields.get(&last_key))
-                            .or_else(|| env_info.fields.get(&tok.name))
-                        {
-                            return wrap_if_insets(format!("{}.{field}", env_info.var_name));
-                        }
+                match effective_ty {
+                    Some(TypeExpr::Primitive {
+                        primitive: PrimitiveType::Insets,
+                    }) => {
+                        let cg = if matches!(field_ty, Some("Double" | "Int")) {
+                            format!("CGFloat({sym})")
+                        } else {
+                            sym
+                        };
+                        return format!(
+                            "EdgeInsets(top: {cg}, leading: {cg}, bottom: {cg}, trailing: {cg})"
+                        );
                     }
-                }
-                if let Some(swift_ref) = self
-                    .token_refs
-                    .get(&(tok_file.clone(), tail_key))
-                    .or_else(|| self.token_refs.get(&(tok_file.clone(), last_key)))
-                    .or_else(|| self.token_refs.get(&(tok_file, tok.name.clone())))
-                {
-                    return wrap_if_insets(swift_ref.clone());
+                    Some(TypeExpr::Primitive {
+                        primitive: PrimitiveType::Length,
+                    }) if matches!(field_ty, Some("Double" | "Int")) => {
+                        return format!("CGFloat({sym})");
+                    }
+                    Some(TypeExpr::Primitive {
+                        primitive: PrimitiveType::Number | PrimitiveType::Percent,
+                    }) if matches!(field_ty, Some("CGFloat" | "Int")) => {
+                        return format!("Double({sym})");
+                    }
+                    _ => return sym,
                 }
             }
         }
